@@ -65,7 +65,7 @@ export default defineNuxtConfig({
        */
       apiFilesBase: process.env.NUXT_PUBLIC_API_FILES_BASE || '',
       // apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://127.0.0.1:8000/api/v1'
-      apiBase: process.env.NUXT_PUBLIC_API_BASE || 'https://dotoroapi.tangutechug.com/public/api/v1',
+      apiBase: process.env.NUXT_PUBLIC_API_BASE || 'https://api.dro.ug/api/v1',
       /** Jitsi domain for video/audio calls. Use JaaS domain for proper moderator authentication. */
       jitsiDomain: process.env.NUXT_PUBLIC_JITSI_DOMAIN || 'your-org.jaas.8x8.vc'
     }
