@@ -98,14 +98,23 @@
               v-for="(msg, i) in messagesNewestFirst"
               :key="msg.id ?? `${msg.at}-${i}`"
               class="flex"
-              :class="msg.sender === 'doctor' ? 'justify-start' : 'justify-end'"
+              :class="msg.sender === 'patient' ? 'justify-end' : 'justify-start'"
             >
               <div
                 class="max-w-[80%] rounded-2xl px-3 py-2"
-                :class="msg.sender === 'doctor'
-                  ? 'bg-gray-800 text-gray-300 rounded-bl-md'
-                  : 'bg-primary-600 text-white rounded-br-md'"
+                :class="msg.sender === 'patient'
+                  ? 'bg-primary-600 text-white rounded-br-md'
+                  : msg.sender === 'reception'
+                    ? 'bg-teal-900 text-teal-50 rounded-bl-md'
+                    : 'bg-gray-800 text-gray-300 rounded-bl-md'"
               >
+                <p
+                  v-if="msg.sender !== 'patient'"
+                  class="mb-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                  :class="msg.sender === 'reception' ? 'text-teal-200' : 'text-gray-400'"
+                >
+                  {{ chatSenderLabel(msg.sender) }}
+                </p>
                 <img
                   v-if="msg.attachment_url"
                   :src="chatAttachmentSrc(msg.attachment_url)"
@@ -208,14 +217,23 @@
             v-for="(msg, i) in messagesNewestFirst"
             :key="msg.id ?? `${msg.at}-${i}`"
             class="flex"
-            :class="msg.sender === 'doctor' ? 'justify-start' : 'justify-end'"
+            :class="msg.sender === 'patient' ? 'justify-end' : 'justify-start'"
           >
             <div
               class="max-w-[80%] rounded-2xl px-4 py-2.5"
-              :class="msg.sender === 'doctor'
-                ? 'bg-gray-800 text-gray-300 rounded-bl-md'
-                : 'bg-primary-600 text-white rounded-br-md'"
+              :class="msg.sender === 'patient'
+                ? 'bg-primary-600 text-white rounded-br-md'
+                : msg.sender === 'reception'
+                  ? 'bg-teal-900 text-teal-50 rounded-bl-md'
+                  : 'bg-gray-800 text-gray-300 rounded-bl-md'"
             >
+              <p
+                v-if="msg.sender !== 'patient'"
+                class="mb-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                :class="msg.sender === 'reception' ? 'text-teal-200' : 'text-gray-400'"
+              >
+                {{ chatSenderLabel(msg.sender) }}
+              </p>
               <img
                 v-if="msg.attachment_url"
                 :src="chatAttachmentSrc(msg.attachment_url)"
@@ -349,6 +367,7 @@ import {
   CHAT_TYPING_TTL_MS,
   counterpartLastReadMessageId as getCounterpartLastReadMessageId,
   isCounterpartTyping,
+  chatSenderLabel,
   parseConsultationMessagesResponse,
 } from '~/utils/consultationChat'
 

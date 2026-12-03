@@ -32,83 +32,122 @@
       v-else-if="consultation"
       :ui="{ background: 'bg-white dark:bg-gray-900', ring: 'ring-1 ring-gray-200 dark:ring-gray-800' }"
     >
-      <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
-        <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 flex-1 min-w-0">
-          <div class="sm:col-span-2 rounded-xl border-2 border-primary-200 bg-primary-50/90 p-4 dark:border-primary-700 dark:bg-primary-950/40">
-            <dt class="text-xs font-semibold uppercase tracking-wide text-primary-800 dark:text-primary-200">
-              Patient number
-            </dt>
-            <dd class="mt-2">
-              <PatientNumberBadge
-                v-if="consultation.patient?.patient_number"
-                size="lg"
-                :patient-number="consultation.patient.patient_number"
-              />
-              <span v-else class="text-lg font-mono font-semibold text-gray-500 dark:text-gray-400">—</span>
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Patient</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100">
-              {{ consultation.patient?.name || `Patient #${consultation.patient_id}` }}
-            </dd>
-          </div>
-          <div v-if="consultation.patient?.chronic_conditions?.length" class="sm:col-span-2">
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Patient chronic conditions</dt>
-            <dd class="mt-0.5 flex flex-wrap gap-1">
-              <UBadge v-for="c in (consultation.patient.chronic_conditions || [])" :key="c" size="xs" color="gray" variant="soft">{{ c }}</UBadge>
-            </dd>
-          </div>
-          <div v-if="consultation.consultation_number" class="sm:col-span-2">
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Consultation no.</dt>
-            <dd class="mt-1">
-              <HumanIdBadge size="lg" :value="consultation.consultation_number" />
-              <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">(ID {{ consultation.id }})</span>
-            </dd>
-          </div>
-          <div v-if="consultation.referral_number" class="sm:col-span-2">
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Referral no.</dt>
-            <dd class="mt-1">
-              <HumanIdBadge size="lg" :value="consultation.referral_number" />
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Scheduled at</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100">
-              {{ formatDate(consultation.scheduled_at) }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Type</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100">
-              {{ consultation.consultation_type }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Status</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100">
-              <UBadge :color="statusColor(consultation.status)" variant="soft" size="sm">
-                {{ consultation.status }}
-              </UBadge>
-            </dd>
-          </div>
-          <div class="sm:col-span-2">
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Reason</dt>
-            <dd
-              class="text-sm text-gray-900 dark:text-gray-100 prose prose-sm prose-slate dark:prose-invert max-w-none"
-              v-html="consultation.reason || '<p>–</p>'"
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            Consultation
+          </p>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <HumanIdBadge
+              v-if="consultation.consultation_number"
+              size="lg"
+              :value="consultation.consultation_number"
             />
+            <span v-else class="text-lg font-semibold text-gray-900 dark:text-white">#{{ consultation.id }}</span>
+            <UBadge :color="statusColor(consultation.status)" variant="soft" size="sm">
+              {{ consultation.status }}
+            </UBadge>
+            <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium capitalize text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+              <UIcon :name="startConsultationIcon" class="h-3.5 w-3.5" />
+              {{ consultation.consultation_type }}
+            </span>
           </div>
-          <div class="sm:col-span-2">
-            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Notes</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100 whitespace-pre-line">
-              {{ consultation.notes || '–' }}
-            </dd>
-          </div>
-          <div
-            v-if="patientBookingRosBlock"
-            class="sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50/80 p-4 dark:border-violet-800 dark:bg-violet-950/30"
+          <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            {{ formatDate(consultation.scheduled_at) }}
+            <span class="text-gray-400">· ID {{ consultation.id }}</span>
+          </p>
+        </div>
+        <div v-if="consultation.status === 'scheduled'" class="flex w-full flex-col gap-2 sm:flex-row lg:w-auto lg:shrink-0">
+          <UButton
+            :to="`/doctor/consultations/${consultation.id}/room`"
+            :icon="startConsultationIcon"
+            size="sm"
+            class="justify-center"
           >
+            Start {{ consultation.consultation_type }} consultation
+          </UButton>
+          <UButton
+            color="green"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-check-circle"
+            :loading="actionLoading"
+            class="justify-center"
+            @click="markCompleted"
+          >
+            Mark completed
+          </UButton>
+          <UButton
+            color="red"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-x-circle"
+            :loading="actionLoading"
+            class="justify-center"
+            @click="markCancelled"
+          >
+            Cancel
+          </UButton>
+        </div>
+      </div>
+
+      <div class="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div class="rounded-2xl border-2 border-primary-200 bg-primary-50/90 p-4 dark:border-primary-700 dark:bg-primary-950/40">
+          <p class="text-xs font-semibold uppercase tracking-wide text-primary-800 dark:text-primary-200">
+            Patient
+          </p>
+          <div class="mt-2">
+            <PatientNumberBadge
+              v-if="consultation.patient?.patient_number"
+              size="lg"
+              :patient-number="consultation.patient.patient_number"
+            />
+            <span v-else class="text-lg font-mono font-semibold text-gray-500 dark:text-gray-400">—</span>
+          </div>
+          <p class="mt-2 text-base font-semibold text-gray-900 dark:text-white">
+            {{ consultation.patient?.name || `Patient #${consultation.patient_id}` }}
+          </p>
+          <div v-if="consultation.patient?.chronic_conditions?.length" class="mt-2 flex flex-wrap gap-1">
+            <UBadge v-for="c in (consultation.patient.chronic_conditions || [])" :key="c" size="xs" color="gray" variant="soft">{{ c }}</UBadge>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="rounded-2xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-950/60">
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Scheduled</p>
+            <p class="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">
+              {{ formatDate(consultation.scheduled_at) }}
+            </p>
+          </div>
+          <div class="rounded-2xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-950/60">
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Referral</p>
+            <div class="mt-2">
+              <HumanIdBadge v-if="consultation.referral_number" size="lg" :value="consultation.referral_number" />
+              <p v-else class="text-sm text-gray-500 dark:text-gray-400">No referral</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div class="rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Reason</p>
+          <div
+            class="mt-2 text-sm text-gray-900 dark:text-gray-100 prose prose-sm prose-slate dark:prose-invert max-w-none"
+            v-html="consultation.reason || '<p>–</p>'"
+          />
+        </div>
+        <div class="rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Notes</p>
+          <p class="mt-2 text-sm text-gray-900 dark:text-gray-100 whitespace-pre-line">
+            {{ consultation.notes || '–' }}
+          </p>
+        </div>
+      </div>
+
+      <div
+        v-if="patientBookingRosBlock"
+        class="mt-3 rounded-xl border border-violet-200 bg-violet-50/80 p-4 dark:border-violet-800 dark:bg-violet-950/30"
+      >
             <dt class="text-xs font-semibold uppercase tracking-wide text-violet-800 dark:text-violet-200">
               Patient review of systems (at booking)
             </dt>
@@ -131,44 +170,9 @@
                 </li>
               </ul>
             </details>
-          </div>
-        </dl>
-
-        <div v-if="consultation.status === 'scheduled'" class="flex flex-col gap-2 shrink-0 w-full sm:w-auto">
-          <UButton
-            :to="`/doctor/consultations/${consultation.id}/room`"
-            :icon="startConsultationIcon"
-            size="sm"
-            class="w-full sm:w-auto justify-center"
-          >
-            Start {{ consultation.consultation_type }} consultation
-          </UButton>
-          <UButton
-            color="green"
-            variant="soft"
-            size="sm"
-            icon="i-lucide-check-circle"
-            :loading="actionLoading"
-            class="w-full sm:w-auto justify-center"
-            @click="markCompleted"
-          >
-            Mark completed
-          </UButton>
-          <UButton
-            color="red"
-            variant="soft"
-            size="sm"
-            icon="i-lucide-x-circle"
-            :loading="actionLoading"
-            class="w-full sm:w-auto justify-center"
-            @click="markCancelled"
-          >
-            Cancel
-          </UButton>
-        </div>
       </div>
 
-      <div v-if="consultation.status === 'scheduled'" class="pt-4 border-t border-gray-200 dark:border-gray-800">
+      <div v-if="consultation.status === 'scheduled'" class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-4">
         <UFormGroup label="Update notes">
           <UTextarea
             v-model="notesDraft"
@@ -177,7 +181,7 @@
           />
         </UFormGroup>
         <UButton
-          class="mt-2"
+          class="mt-2 lg:mt-0"
           size="sm"
           :loading="actionLoading"
           :disabled="notesDraft === (consultation.notes || '')"
@@ -188,6 +192,7 @@
       </div>
     </UCard>
 
+    <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
     <!-- Clinical notes -->
     <UCard
       v-if="consultation && (consultation.status === 'scheduled' || consultation.status === 'completed')"
@@ -470,7 +475,7 @@
           class="rounded-lg border border-gray-200 dark:border-gray-700 p-3"
         >
           <p class="text-xs text-gray-500 dark:text-gray-400 mb-1">
-            {{ String(m.sender || '').toUpperCase() }} · {{ formatDate(m.at) }}
+            {{ chatSenderLabel(String(m.sender || '')) }} · {{ formatDate(m.at) }}
           </p>
           <p class="text-gray-900 dark:text-gray-100 whitespace-pre-wrap">
             {{ m.text }}
@@ -494,6 +499,7 @@
         No messages yet.
       </div>
     </UCard>
+    </div>
 
     <UCard
       v-if="consultation"
@@ -653,6 +659,7 @@ definePageMeta({
 
 import type { ClinicalNotesData } from '~/components/ClinicalNotesForm.vue'
 import { parsePatientBookingRosFromMetadata } from '~/utils/bookingRosToClinicalRos'
+import { chatSenderLabel } from '~/utils/consultationChat'
 
 const route = useRoute()
 const router = useRouter()

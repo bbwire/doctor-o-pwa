@@ -39,6 +39,14 @@ export function counterpartLastReadMessageId (meta: ConsultationChatMeta, isDoct
   return typeof v === 'number' && v > 0 ? v : null
 }
 
+export function chatSenderLabel (sender: string): string {
+  if (sender === 'reception') return 'Reception'
+  if (sender === 'doctor') return 'Doctor'
+  if (sender === 'patient') return 'Patient'
+  if (!sender) return 'Message'
+  return sender.charAt(0).toUpperCase() + sender.slice(1)
+}
+
 export function messageTicksRead (
   messageId: number | undefined,
   counterpartLastRead: number | null

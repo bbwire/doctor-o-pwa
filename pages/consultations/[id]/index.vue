@@ -503,7 +503,7 @@
         :ui="{ background: 'bg-white dark:bg-gray-900', ring: 'ring-1 ring-gray-200 dark:ring-gray-800' }"
       >
         <h3 class="text-base font-semibold text-gray-900 dark:text-white mb-3">
-          Conversation with your doctor
+          Conversation
         </h3>
         <ul class="space-y-3 max-h-[min(60vh,480px)] overflow-y-auto text-sm">
           <li
@@ -512,7 +512,7 @@
             class="rounded-lg border border-gray-200 dark:border-gray-700 p-3"
           >
             <p class="text-xs text-gray-500 dark:text-gray-400 mb-1">
-              {{ String(m.sender || '').toUpperCase() }} · {{ formatDateTime(m.at) }}
+              {{ m.sender === 'reception' ? 'Reception' : m.sender === 'doctor' ? 'Doctor' : m.sender === 'patient' ? 'You' : String(m.sender || 'Message') }} · {{ formatDateTime(m.at) }}
             </p>
             <p class="text-gray-800 dark:text-gray-200 whitespace-pre-wrap">
               {{ m.text }}
