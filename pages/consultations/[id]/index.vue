@@ -1092,6 +1092,9 @@ const fetchConsultation = async () => {
     })
 
     consultation.value = response.data
+    if (route.query.join === '1' && response.data.status === 'scheduled') {
+      showConsentModal.value = true
+    }
     rescheduleAt.value = toLocalDateTimeInput(response.data.scheduled_at)
     suggestedSlots.value = []
     retryWhenOnline.value = false
@@ -1296,6 +1299,12 @@ function onConsentAndJoin () {
 
 watch(consultationId, async () => {
   await fetchConsultation()
+})
+
+watch(() => route.query.join, (join) => {
+  if (join === '1' && consultation.value?.status === 'scheduled') {
+    showConsentModal.value = true
+  }
 })
 
 watch(rescheduleAt, () => {

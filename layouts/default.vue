@@ -114,13 +114,19 @@
           </UButton>
           <template v-else>
             <UDropdown :items="notificationMenuItems" :popper="{ placement: 'bottom-end' }">
-              <UButton
-                icon="i-lucide-bell"
-                variant="ghost"
-                size="sm"
-                color="neutral"
-                aria-label="Notifications"
-              />
+              <span class="relative inline-flex">
+                <UButton
+                  icon="i-lucide-bell"
+                  variant="ghost"
+                  size="sm"
+                  color="neutral"
+                  aria-label="Notifications"
+                />
+                <span
+                  v-if="hasUnreadNotifications"
+                  class="pointer-events-none absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-950"
+                />
+              </span>
             </UDropdown>
             <div class="relative">
               <button
@@ -298,6 +304,53 @@
       </div>
     </footer>
 
+    <UModal
+      v-model="callAlertOpen"
+      :ui="{
+        width: 'sm:max-w-sm',
+        background: 'bg-gray-950',
+        ring: 'ring-1 ring-white/10',
+        rounded: 'rounded-3xl',
+        shadow: 'shadow-2xl shadow-black/40'
+      }"
+    >
+      <div class="relative overflow-hidden px-6 py-8 text-center sm:px-8">
+        <div class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-primary-500/30 to-transparent" />
+        <div class="relative mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-primary-500/15 ring-1 ring-primary-300/30">
+          <UIcon
+            :name="callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone'"
+            class="h-8 w-8 text-primary-200"
+          />
+        </div>
+        <h3 class="relative text-lg font-semibold text-white">
+          {{ callAlertVideo ? 'Video call started' : 'Audio call started' }}
+        </h3>
+        <p class="relative mt-2 text-sm leading-relaxed text-gray-400">
+          {{ callAlertDoctor }} is ready. Join the {{ callAlertVideo ? 'video' : 'audio' }} consultation now.
+        </p>
+        <div class="relative mt-6 flex flex-col gap-2">
+          <UButton
+            size="lg"
+            block
+            :icon="callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone'"
+            @click="joinStartedCall"
+          >
+            Join {{ callAlertVideo ? 'video' : 'audio' }} call
+          </UButton>
+          <UButton
+            size="lg"
+            block
+            color="neutral"
+            variant="ghost"
+            class="text-gray-300"
+            @click="dismissCallAlert"
+          >
+            Not now
+          </UButton>
+        </div>
+      </div>
+    </UModal>
+
     <UModal v-model="signOutOpen">
       <div class="space-y-4 p-6">
         <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
@@ -437,6 +490,68 @@ function isNavActive (path, exact) {
 }
 
 const recentNotifications = useState('layout.recentNotifications', () => [])
+const hasUnreadNotifications = computed(() => (recentNotifications.value || []).some(n => !n.read_at))
+const dismissedCallAlerts = useState('layout.dismissedCallAlerts', () => [])
+const callAlertOpen = ref(false)
+const callAlert = ref(null)
+
+const callAlertVideo = computed(() => callAlert.value?.data?.consultation_type !== 'audio')
+const callAlertDoctor = computed(() => callAlert.value?.data?.doctor_name || 'Your doctor')
+
+watch(recentNotifications, (list) => {
+  if (!user.value || user.value.role === 'doctor' || callAlertOpen.value) return
+  const next = (list || []).find((item) => {
+    return item?.type === 'consultation_started'
+      && !item.read_at
+      && item.data?.consultation_id
+      && !dismissedCallAlerts.value.includes(item.id)
+  })
+  if (!next) return
+  callAlert.value = next
+  callAlertOpen.value = true
+})
+
+function dismissCallAlert () {
+  const id = callAlert.value?.id
+  if (id && !dismissedCallAlerts.value.includes(id)) {
+    dismissedCallAlerts.value = [...dismissedCallAlerts.value, id]
+  }
+  callAlertOpen.value = false
+}
+
+watch(callAlertOpen, (open) => {
+  if (open) return
+  const id = callAlert.value?.id
+  if (id && !dismissedCallAlerts.value.includes(id)) {
+    dismissedCallAlerts.value = [...dismissedCallAlerts.value, id]
+  }
+})
+
+async function joinStartedCall () {
+  const alert = callAlert.value
+  const consultationId = alert?.data?.consultation_id
+  dismissCallAlert()
+  if (alert?.id) {
+    try {
+      await $fetch(`/notifications/${alert.id}`, {
+        baseURL: config.public.apiBase,
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token.value || tokenCookie.value || ''}`,
+          Accept: 'application/json'
+        }
+      })
+      recentNotifications.value = (recentNotifications.value || []).map((item) => (
+        item.id === alert.id ? { ...item, read_at: new Date().toISOString() } : item
+      ))
+    } catch {
+      // The consultation page is still the place to join.
+    }
+  }
+  if (consultationId) {
+    await navigateTo(`/consultations/${consultationId}?join=1`)
+  }
+}
 
 const notificationMenuItems = computed(() => {
   const list = recentNotifications.value || []
@@ -545,6 +660,16 @@ watch(user, (u) => {
     doctorAcademicDocuments.value = null
   }
 }, { immediate: true })
+
+let notificationPoll = null
+onMounted(() => {
+  notificationPoll = setInterval(() => {
+    if (user.value) fetchRecentNotifications()
+  }, 15000)
+})
+onUnmounted(() => {
+  if (notificationPoll) clearInterval(notificationPoll)
+})
 
 const patientNavItems = [
   { label: 'Home', icon: 'i-lucide-layout-dashboard', to: '/dashboard' },
