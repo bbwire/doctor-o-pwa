@@ -89,12 +89,20 @@ export function useWebRtcCall (
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Camera and microphone access is not supported in this browser.')
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-      video: video
-        ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
-        : false
-    })
+    const audio = { echoCancellation: true, noiseSuppression: true }
+    let stream: MediaStream
+    if (!video) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio, video: false })
+    } else {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio,
+          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 }, aspectRatio: { ideal: 0.75 } }
+        })
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio, video: { facingMode: 'user' } })
+      }
+    }
     if (video && stream.getVideoTracks().length === 0) {
       stream.getTracks().forEach(track => track.stop())
       throw new Error('No video track from the camera.')
@@ -124,14 +132,19 @@ export function useWebRtcCall (
 
   function refreshRemoteReady () {
     const tracks = remoteStream.value?.getTracks() ?? []
-    remoteMediaReady.value = tracks.some(track => track.readyState === 'live' && !track.muted)
+    const live = (track: MediaStreamTrack) => track.readyState === 'live' && !track.muted && track.enabled
+    remoteMediaReady.value = video
+      ? tracks.some(track => track.kind === 'video' && live(track))
+      : tracks.some(live)
   }
 
   function publishRemoteTrack (track: MediaStreamTrack) {
+    track.enabled = true
     const current = remoteStream.value ?? new MediaStream()
-    if (!current.getTracks().includes(track)) {
-      current.addTrack(track)
+    for (const existing of current.getTracks()) {
+      if (existing !== track && existing.kind === track.kind) current.removeTrack(existing)
     }
+    if (!current.getTracks().includes(track)) current.addTrack(track)
     remoteStream.value = new MediaStream(current.getTracks())
     const mark = () => {
       refreshRemoteReady()
@@ -213,6 +226,23 @@ export function useWebRtcCall (
       const sessionId = String(candidate.sessionId || '')
       if (remoteSessionId && sessionId && sessionId !== remoteSessionId) continue
       await addRemoteCandidate(candidate)
+    }
+  }
+
+  function preferVp8 (pc: RTCPeerConnection) {
+    const caps = typeof RTCRtpSender !== 'undefined' ? RTCRtpSender.getCapabilities?.('video') : undefined
+    if (!caps?.codecs?.length) return
+    const vp8 = caps.codecs.filter(codec => codec.mimeType.toLowerCase() === 'video/vp8')
+    if (!vp8.length) return
+    const rest = caps.codecs.filter(codec => codec.mimeType.toLowerCase() !== 'video/vp8')
+    for (const transceiver of pc.getTransceivers()) {
+      const kind = transceiver.sender.track?.kind || transceiver.receiver.track?.kind
+      if (kind !== 'video' || typeof transceiver.setCodecPreferences !== 'function') continue
+      try {
+        transceiver.setCodecPreferences([...vp8, ...rest])
+      } catch {
+        // This browser keeps its own codec order.
+      }
     }
   }
 
@@ -368,6 +398,7 @@ export function useWebRtcCall (
       remoteSessionId = peerSession
       const pc = createPeerConnection()
       addLocalTracks(pc)
+      preferVp8(pc)
       const offer = await pc.createOffer()
       await pc.setLocalDescription(sessionDescription('offer', offer.sdp || ''))
       const description = await gatheredDescription(pc, 'offer')
@@ -459,6 +490,7 @@ export function useWebRtcCall (
       await pc.setRemoteDescription(sessionDescription('offer', sdp))
       appliedOfferSdp = sdp
       await attachAnswerTracks(pc)
+      preferVp8(pc)
       await flushRemoteIce()
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(sessionDescription('answer', answer.sdp || ''))

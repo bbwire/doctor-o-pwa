@@ -1,5 +1,11 @@
 <template>
-  <div class="flex h-full min-h-0 w-full flex-1 flex-col bg-black">
+  <div class="relative flex h-full min-h-0 w-full flex-1 flex-col bg-black">
+    <audio
+      ref="remoteAudioRef"
+      autoplay
+      playsinline
+      class="pointer-events-none absolute h-px w-px opacity-0"
+    />
     <div
       v-if="!isCallActive"
       class="flex flex-1 items-center justify-center p-6 sm:p-8"
@@ -51,14 +57,9 @@
         <VideoDisplay
           v-if="video"
           :stream="remoteStream"
-          video-class="h-full w-full object-cover"
-        />
-        <audio
-          v-else
-          ref="remoteAudioRef"
-          autoplay
-          playsinline
-          class="hidden"
+          muted
+          class="absolute inset-0"
+          video-class="h-full w-full bg-black object-contain"
         />
 
         <div
@@ -290,12 +291,18 @@ const statusText = computed(() => {
   return `Waiting for ${props.peerName} to join`
 })
 
-watch([remoteStream, remoteAudioRef], () => {
+function playRemoteAudio () {
   const audio = remoteAudioRef.value
-  if (!audio || props.video) return
-  audio.srcObject = remoteStream.value
-  if (remoteStream.value) void audio.play().catch(() => {})
-})
+  if (!audio) return
+  const stream = remoteStream.value
+  if (audio.srcObject !== stream) {
+    audio.src = ''
+    audio.srcObject = stream
+  }
+  if (stream) void audio.play().catch(() => {})
+}
+
+watch(remoteStream, playRemoteAudio)
 
 const doctorInCall = ref(false)
 const doctorNotStartedOpen = ref(false)
@@ -326,6 +333,7 @@ function watchForDoctor () {
 }
 
 async function joinCall () {
+  playRemoteAudio()
   if (props.role === 'doctor') {
     await startCall()
     return

@@ -23,6 +23,10 @@ const videoEl = ref<HTMLVideoElement | null>(null)
 
 function attach (el: HTMLVideoElement | null, stream: MediaStream | null) {
   if (!el) return
+  el.muted = props.muted
+  el.playsInline = true
+  el.setAttribute('playsinline', '')
+  el.setAttribute('webkit-playsinline', '')
   if (el.srcObject && el.srcObject !== stream) {
     (el.srcObject as MediaStream).onaddtrack = null
   }
@@ -35,8 +39,12 @@ function attach (el: HTMLVideoElement | null, stream: MediaStream | null) {
     }
     el.onloadedmetadata = play
     el.onloadeddata = play
+    el.onresize = play
     if (el.readyState >= 2) play()
     stream.onaddtrack = play
+    stream.getTracks().forEach((track) => {
+      track.addEventListener('unmute', play)
+    })
     if (stream.getTracks().length) play()
   }
 }
