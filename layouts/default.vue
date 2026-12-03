@@ -498,15 +498,45 @@ const callAlert = ref(null)
 const callAlertVideo = computed(() => callAlert.value?.data?.consultation_type !== 'audio')
 const callAlertDoctor = computed(() => callAlert.value?.data?.doctor_name || 'Your doctor')
 
-watch(recentNotifications, (list) => {
+function notificationIsRecent (item) {
+  const at = new Date(item?.created_at || 0).getTime()
+  return Number.isFinite(at) && Date.now() - at < 5 * 60 * 1000
+}
+
+async function doctorIsInCall (consultationId) {
+  try {
+    const res = await $fetch(`/consultations/${consultationId}/webrtc-signals`, {
+      baseURL: config.public.apiBase,
+      headers: {
+        Authorization: `Bearer ${token.value || tokenCookie.value || ''}`,
+        Accept: 'application/json'
+      }
+    })
+    const signals = Array.isArray(res?.data) ? res.data : []
+    const session = signals.filter(signal => signal.type === 'ready' || signal.type === 'offer' || signal.type === 'leave')
+    if (!session.length) return false
+    const latest = session.reduce((current, signal) => signal.id > current.id ? signal : current)
+    return latest.type !== 'leave'
+  } catch {
+    return false
+  }
+}
+
+let callAlertCheck = 0
+
+watch(recentNotifications, async (list) => {
   if (!user.value || user.value.role === 'doctor' || callAlertOpen.value) return
   const next = (list || []).find((item) => {
     return item?.type === 'consultation_started'
       && !item.read_at
       && item.data?.consultation_id
+      && notificationIsRecent(item)
       && !dismissedCallAlerts.value.includes(item.id)
   })
   if (!next) return
+  const ticket = ++callAlertCheck
+  const live = await doctorIsInCall(next.data.consultation_id)
+  if (ticket !== callAlertCheck || callAlertOpen.value || !live) return
   callAlert.value = next
   callAlertOpen.value = true
 })

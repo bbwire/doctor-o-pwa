@@ -56,7 +56,7 @@
       <div class="relative min-h-0 flex-1">
         <VideoDisplay
           v-if="video"
-          :stream="remoteStream"
+          :stream="remoteVideoStream"
           muted
           class="absolute inset-0"
           video-class="h-full w-full bg-black object-contain"
@@ -282,6 +282,12 @@ const {
 } = useWebRtcCall(props.role, props.video, fetchSignals, sendSignal, getIceServers)
 
 const remoteVisible = computed(() => props.video ? remoteMediaReady.value : Boolean(remoteStream.value))
+const remoteVideoStream = computed(() => {
+  const stream = remoteStream.value
+  if (!stream) return null
+  const tracks = stream.getVideoTracks()
+  return tracks.length ? new MediaStream(tracks) : null
+})
 
 const statusText = computed(() => {
   if (peerLeft.value) return `${props.peerName} left the call`
@@ -291,15 +297,19 @@ const statusText = computed(() => {
   return `Waiting for ${props.peerName} to join`
 })
 
+let remoteAudioKey = ''
+
 function playRemoteAudio () {
   const audio = remoteAudioRef.value
   if (!audio) return
-  const stream = remoteStream.value
-  if (audio.srcObject !== stream) {
+  const tracks = remoteStream.value?.getAudioTracks() ?? []
+  const key = tracks.map(track => track.id).join(',')
+  if (key !== remoteAudioKey) {
+    remoteAudioKey = key
     audio.src = ''
-    audio.srcObject = stream
+    audio.srcObject = tracks.length ? new MediaStream(tracks) : null
   }
-  if (stream) void audio.play().catch(() => {})
+  if (audio.srcObject) void audio.play().catch(() => {})
 }
 
 watch(remoteStream, playRemoteAudio)

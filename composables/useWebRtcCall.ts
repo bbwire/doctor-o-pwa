@@ -320,7 +320,38 @@ export function useWebRtcCall (
       return line
     })
 
-    return `${rewritten.join('\r\n')}\r\n`
+    return preferVp8Sdp(`${rewritten.join('\r\n')}\r\n`)
+  }
+
+  function preferVp8Sdp (sdp: string): string {
+    const lines = sdp.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+    const start = lines.findIndex(line => line.startsWith('m=video'))
+    if (start < 0) return sdp.endsWith('\r\n') ? sdp : `${sdp.replace(/\n$/, '')}\r\n`
+    let end = lines.length
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i].startsWith('m=')) {
+        end = i
+        break
+      }
+    }
+    const section = lines.slice(start, end)
+    let vp8 = ''
+    const rtxOf = new Map<string, string>()
+    for (const line of section) {
+      const payload = line.match(/^a=rtpmap:(\d+)\s+VP8\/90000/i)
+      if (payload) vp8 = payload[1]
+      const apt = line.match(/^a=fmtp:(\d+)\s+apt=(\d+)/)
+      if (apt) rtxOf.set(apt[2], apt[1])
+    }
+    if (!vp8) return `${lines.join('\r\n')}\r\n`
+    const parts = section[0].split(' ')
+    const payloads = parts.slice(3)
+    const first = [vp8]
+    const rtx = rtxOf.get(vp8)
+    if (rtx) first.push(rtx)
+    const rest = payloads.filter(payload => !first.includes(payload))
+    section[0] = [...parts.slice(0, 3), ...first, ...rest].join(' ')
+    return `${[...lines.slice(0, start), ...section, ...lines.slice(end)].join('\r\n')}\r\n`
   }
 
   function sessionDescription (type: RTCSdpType, sdp: string): RTCSessionDescriptionInit {
