@@ -99,7 +99,7 @@
 
         <div
           v-if="video && localStream && !isVideoOff"
-          class="absolute bottom-3 right-3 h-28 w-20 overflow-hidden rounded-xl border border-white/20 shadow-lg sm:h-36 sm:w-28"
+          class="absolute bottom-3 right-3 z-20 h-28 w-20 overflow-hidden rounded-xl border border-white/20 shadow-lg sm:h-36 sm:w-28"
         >
           <VideoDisplay
             :stream="localStream"
