@@ -26,6 +26,12 @@
           </p>
         </div>
         <slot name="prejoin" />
+        <p
+          v-if="waitingForDoctor"
+          class="mb-4 max-w-sm text-center text-sm text-gray-400"
+        >
+          Waiting for {{ peerName }} to start the call.
+        </p>
         <UAlert
           v-if="callError"
           color="red"
@@ -38,8 +44,8 @@
           size="lg"
           class="w-full min-w-[200px] sm:w-auto"
           :loading="isStarting"
-          :disabled="isStarting"
-          @click="startCall"
+          :disabled="isStarting || waitingForDoctor"
+          @click="joinCall"
         >
           {{ role === 'doctor' ? 'Start' : 'Join' }} {{ video ? 'video' : 'audio' }} call
         </UButton>
@@ -242,8 +248,50 @@ watch([remoteStream, remoteAudioRef], () => {
   if (remoteStream.value) void audio.play().catch(() => {})
 })
 
+const doctorInCall = ref(false)
+let lobbyTimer: ReturnType<typeof setInterval> | null = null
+
+const waitingForDoctor = computed(() => props.role === 'patient' && !doctorInCall.value)
+
+function doctorHasStarted (signals: Array<{ id: number; type: string }>) {
+  const session = signals.filter(signal => signal.type === 'ready' || signal.type === 'offer' || signal.type === 'leave')
+  if (!session.length) return false
+  const latest = session.reduce((current, signal) => signal.id > current.id ? signal : current)
+  return latest.type !== 'leave'
+}
+
+async function refreshDoctorPresence () {
+  if (props.role !== 'patient' || isCallActive.value) return
+  try {
+    const signals = await fetchSignals()
+    doctorInCall.value = doctorHasStarted(signals)
+  } catch {
+    // Keep the last result and try again on the next poll.
+  }
+}
+
+function watchForDoctor () {
+  if (props.role !== 'patient' || lobbyTimer) return
+  void refreshDoctorPresence()
+  lobbyTimer = setInterval(() => { void refreshDoctorPresence() }, 2000)
+}
+
+async function joinCall () {
+  if (waitingForDoctor.value) return
+  await startCall()
+}
+
+onMounted(watchForDoctor)
+
+onUnmounted(() => {
+  if (lobbyTimer) clearInterval(lobbyTimer)
+  lobbyTimer = null
+})
+
 async function hangUp () {
   await endCall()
+  doctorInCall.value = false
+  void refreshDoctorPresence()
   emit('leave')
 }
 </script>
