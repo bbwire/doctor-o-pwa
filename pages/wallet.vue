@@ -51,7 +51,7 @@
               Top up credit
             </h2>
             <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              Enter the amount, your mobile money number and provider. You will receive a prompt on your phone to enter your PIN.
+              {{ isPesapal ? 'Enter the amount and your phone number. You will complete the payment on Pesapal by card or mobile money.' : 'Enter the amount, your mobile money number and provider. You will receive a prompt on your phone to enter your PIN.' }}
             </p>
             <UForm :state="topUpState" class="space-y-3" @submit="submitTopUp">
               <UFormGroup label="Amount (UGX)" required>
@@ -63,7 +63,7 @@
                   icon="i-lucide-coins"
                 />
               </UFormGroup>
-              <UFormGroup label="Mobile money number" required>
+              <UFormGroup :label="isPesapal ? 'Phone number' : 'Mobile money number'" required>
                 <UInput
                   v-model="topUpState.phone"
                   type="tel"
@@ -86,13 +86,13 @@
                 :disabled="!canTopUp"
                 block
               >
-                {{ pendingTopUpId ? 'Waiting for payment...' : 'Add credit' }}
+                {{ pendingTopUpId ? 'Waiting for payment...' : (isPesapal ? 'Continue to Pesapal' : 'Add credit') }}
               </UButton>
               <p
                 v-if="pendingTopUpId"
                 class="text-xs text-amber-500 dark:text-amber-400 mt-1"
               >
-                Please check your phone for a mobile money prompt and enter your PIN to approve the payment.
+                {{ isPesapal ? 'Finish the payment on Pesapal. This page updates when Pesapal confirms it.' : 'Please check your phone for a mobile money prompt and enter your PIN to approve the payment.' }}
               </p>
             </UForm>
           </div>
@@ -162,8 +162,10 @@ interface WalletTransaction {
 }
 
 const config = useRuntimeConfig()
+const route = useRoute()
 const tokenCookie = useCookie<string | null>('auth_token')
 const toast = useToast()
+const { user } = useAuth()
 const { formatDateTime } = useDateFormat()
 
 const balance = ref(0)
@@ -180,6 +182,7 @@ const topUpState = reactive({
   provider: 'mtn_momo'
 })
 
+const isPesapal = computed(() => topUpState.provider === 'pesapal')
 const formattedBalance = computed(() => formatAmount(balance.value))
 const canTopUp = computed(() => {
   const value = Number(topUpState.amount || 0)
@@ -190,7 +193,8 @@ const canTopUp = computed(() => {
 
 const providerOptions = [
   { value: 'mtn_momo', label: 'MTN Mobile Money' },
-  { value: 'airtel_money', label: 'Airtel Money' }
+  { value: 'airtel_money', label: 'Airtel Money' },
+  { value: 'pesapal', label: 'Pesapal' }
 ]
 
 const formatAmount = (value: number | string) => {
@@ -237,7 +241,7 @@ const submitTopUp = async () => {
   errorMessage.value = ''
 
   try {
-    const res = await $fetch<{ data: { id: number; status: string; provider: string } }>('/wallet/top-up/initiate', {
+    const res = await $fetch<{ data: { id: number; status: string; provider: string; redirect_url?: string | null } }>('/wallet/top-up/initiate', {
       method: 'POST',
       baseURL: config.public.apiBase,
       headers: apiHeaders.value,
@@ -250,6 +254,11 @@ const submitTopUp = async () => {
 
     pendingTopUpId.value = res.data.id
     topUpState.amount = ''
+
+    if (res.data.redirect_url) {
+      window.location.assign(res.data.redirect_url)
+      return
+    }
 
     pollTopUpStatus()
 
@@ -316,8 +325,47 @@ const pollTopUpStatus = async () => {
   statusPollTimeout.value = setTimeout(pollTopUpStatus, 5000)
 }
 
+const confirmPesapalReturn = async (trackingId: string) => {
+  try {
+    const res = await $fetch<{ data: { id: number; status: string; balance: number } }>(`/wallet/top-up/by-tracking/${encodeURIComponent(trackingId)}`, {
+      baseURL: config.public.apiBase,
+      headers: apiHeaders.value
+    })
+    if (res.data.status === 'successful') {
+      balance.value = res.data.balance ?? balance.value
+      await fetchWallet()
+      toast.add({
+        title: 'Credit added',
+        description: 'Pesapal confirmed the payment.',
+        color: 'green'
+      })
+      return
+    }
+    if (res.data.status === 'failed') {
+      toast.add({
+        title: 'Payment failed',
+        description: 'Pesapal did not complete the payment.',
+        color: 'red'
+      })
+      return
+    }
+    pendingTopUpId.value = res.data.id
+    pollTopUpStatus()
+  } catch {
+    errorMessage.value = 'Could not confirm the Pesapal payment yet.'
+  }
+}
+
 onMounted(async () => {
+  if (!topUpState.phone && user.value?.phone) {
+    topUpState.phone = user.value.phone
+  }
   await fetchWallet()
+  const tracking = route.query.OrderTrackingId
+  const trackingId = Array.isArray(tracking) ? tracking[0] : tracking
+  if (typeof trackingId === 'string' && trackingId !== '') {
+    await confirmPesapalReturn(trackingId)
+  }
 })
 
 onUnmounted(() => {
