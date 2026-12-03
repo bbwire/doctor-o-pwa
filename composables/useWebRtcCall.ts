@@ -187,6 +187,7 @@ export function useWebRtcCall (
     const init: RTCIceCandidateInit = { candidate: line }
     if (typeof payload.sdpMid === 'string' && payload.sdpMid) init.sdpMid = payload.sdpMid
     if (typeof payload.sdpMLineIndex === 'number') init.sdpMLineIndex = payload.sdpMLineIndex
+    if (init.sdpMid === undefined && init.sdpMLineIndex === undefined) init.sdpMid = '0'
     if (typeof payload.usernameFragment === 'string' && payload.usernameFragment) {
       init.usernameFragment = payload.usernameFragment
     }
@@ -310,7 +311,13 @@ export function useWebRtcCall (
         }
     const line = typeof json.candidate === 'string' ? json.candidate.trim() : ''
     if (!line) return null
-    return { ...json, candidate: line, sessionId: mySession }
+    return {
+      candidate: line,
+      sdpMid: candidate.sdpMid ?? json.sdpMid ?? null,
+      sdpMLineIndex: candidate.sdpMLineIndex ?? json.sdpMLineIndex ?? null,
+      usernameFragment: candidate.usernameFragment ?? json.usernameFragment ?? null,
+      sessionId: mySession
+    }
   }
 
   function createPeerConnection () {
