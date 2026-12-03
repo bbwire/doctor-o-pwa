@@ -51,7 +51,7 @@
               Top up credit
             </h2>
             <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-              {{ isPesapal ? 'Enter the amount and your phone number. You will complete the payment on Pesapal by card or mobile money.' : 'Enter the amount, your mobile money number and provider. You will receive a prompt on your phone to enter your PIN.' }}
+              Enter the amount and your phone number. You will complete the payment by card or mobile money.
             </p>
             <UForm :state="topUpState" class="space-y-3" @submit="submitTopUp">
               <UFormGroup label="Amount (UGX)" required>
@@ -63,20 +63,12 @@
                   icon="i-lucide-coins"
                 />
               </UFormGroup>
-              <UFormGroup :label="isPesapal ? 'Phone number' : 'Mobile money number'" required>
+              <UFormGroup label="Phone number" required>
                 <UInput
                   v-model="topUpState.phone"
                   type="tel"
                   inputmode="tel"
                   icon="i-lucide-phone"
-                />
-              </UFormGroup>
-              <UFormGroup label="Provider" required>
-                <USelect
-                  v-model="topUpState.provider"
-                  :options="providerOptions"
-                  option-attribute="label"
-                  value-attribute="value"
                 />
               </UFormGroup>
               <UButton
@@ -86,13 +78,13 @@
                 :disabled="!canTopUp"
                 block
               >
-                {{ pendingTopUpId ? 'Waiting for payment...' : (isPesapal ? 'Continue to Pesapal' : 'Add credit') }}
+                {{ pendingTopUpId ? 'Waiting for payment...' : 'Continue to payment' }}
               </UButton>
               <p
                 v-if="pendingTopUpId"
                 class="text-xs text-amber-500 dark:text-amber-400 mt-1"
               >
-                {{ isPesapal ? 'Finish the payment on Pesapal. This page updates when Pesapal confirms it.' : 'Please check your phone for a mobile money prompt and enter your PIN to approve the payment.' }}
+                Finish the payment in the checkout window. This page updates when the payment is confirmed.
               </p>
             </UForm>
           </div>
@@ -178,24 +170,15 @@ const statusPollTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 
 const topUpState = reactive({
   amount: '',
-  phone: '',
-  provider: 'mtn_momo'
+  phone: ''
 })
 
-const isPesapal = computed(() => topUpState.provider === 'pesapal')
 const formattedBalance = computed(() => formatAmount(balance.value))
 const canTopUp = computed(() => {
   const value = Number(topUpState.amount || 0)
   const hasPhone = Boolean(topUpState.phone && topUpState.phone.trim().length >= 9)
-  const hasProvider = Boolean(topUpState.provider)
-  return !Number.isNaN(value) && value >= 1 && hasPhone && hasProvider && !toppingUp.value
+  return !Number.isNaN(value) && value >= 1 && hasPhone && !toppingUp.value
 })
-
-const providerOptions = [
-  { value: 'mtn_momo', label: 'MTN Mobile Money' },
-  { value: 'airtel_money', label: 'Airtel Money' },
-  { value: 'pesapal', label: 'Pesapal' }
-]
 
 const formatAmount = (value: number | string) => {
   const num = typeof value === 'string' ? Number(value) : value
@@ -247,8 +230,7 @@ const submitTopUp = async () => {
       headers: apiHeaders.value,
       body: {
         amount,
-        phone_number: topUpState.phone,
-        provider: topUpState.provider
+        phone_number: topUpState.phone
       }
     })
 
