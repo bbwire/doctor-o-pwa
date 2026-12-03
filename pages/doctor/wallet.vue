@@ -66,7 +66,7 @@
         </template>
         <form class="space-y-4" @submit.prevent="submitPayout">
           <UFormField label="Amount" required>
-            <UInput v-model.number="payoutAmount" type="number" min="0.01" step="0.01" placeholder="0.00" />
+            <MoneyInput v-model="payoutAmount" placeholder="10,000" />
           </UFormField>
           <p class="text-sm text-gray-500 dark:text-gray-400">
             Available: {{ formatCurrency(wallet.balance) }}
@@ -108,7 +108,7 @@ const errorMessage = ref('')
 const wallet = reactive({ balance: 0 })
 const payoutRequests = ref<any[]>([])
 const showPayoutModal = ref(false)
-const payoutAmount = ref<number>(0)
+const payoutAmount = ref<number | null>(null)
 const submittingPayout = ref(false)
 const loadingPayouts = ref(true)
 
@@ -171,7 +171,7 @@ async function submitPayout () {
       body: { amount }
     })
     showPayoutModal.value = false
-    payoutAmount.value = 0
+    payoutAmount.value = null
     await Promise.all([fetchWallet(), fetchPayoutRequests()])
   } catch (e: any) {
     errorMessage.value = e?.data?.message || e?.data?.errors?.amount?.[0] || 'Failed to submit payout request.'

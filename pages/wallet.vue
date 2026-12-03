@@ -55,12 +55,10 @@
             </p>
             <UForm :state="topUpState" class="space-y-3" @submit="submitTopUp">
               <UFormGroup label="Amount (UGX)" required>
-                <UInput
+                <MoneyInput
                   v-model="topUpState.amount"
-                  type="number"
-                  min="1"
-                  step="1"
                   icon="i-lucide-coins"
+                  placeholder="10,000"
                 />
               </UFormGroup>
               <UFormGroup label="Phone number" required>
@@ -169,7 +167,7 @@ const pendingTopUpId = ref<number | null>(null)
 const statusPollTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 
 const topUpState = reactive({
-  amount: '',
+  amount: null as number | null,
   phone: ''
 })
 
@@ -235,7 +233,7 @@ const submitTopUp = async () => {
     })
 
     pendingTopUpId.value = res.data.id
-    topUpState.amount = ''
+    topUpState.amount = null
 
     if (res.data.redirect_url) {
       window.location.assign(res.data.redirect_url)

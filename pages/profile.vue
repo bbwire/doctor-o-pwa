@@ -264,7 +264,7 @@
           </UFormGroup>
 
           <UFormGroup label="Consultation charge (optional)" hint="Your fee per consultation. Leave blank to use the default for your speciality (set by admin).">
-            <UInput v-model.number="professionalState.consultation_charge" type="number" min="0" step="1" placeholder="e.g. 50000 (UGX)" />
+            <MoneyInput v-model="professionalState.consultation_charge" placeholder="50,000" />
           </UFormGroup>
 
           <UAlert
@@ -688,6 +688,7 @@ const newDependant = reactive({
 })
 
 const academicDocuments = ref<AcademicDocument[]>([])
+const sharedAcademicDocuments = useState<AcademicDocument[] | null>('doctor.academicDocuments', () => null)
 const academicInput = ref<HTMLInputElement | null>(null)
 const uploadingAcademic = ref(false)
 const academicError = ref('')
@@ -816,7 +817,7 @@ const professionalState = reactive({
   availability_end_time: '',
   qualifications_text: '',
   institution_id: null as number | null,
-  consultation_charge: '' as number | ''
+  consultation_charge: '' as number | '' | null
 })
 
 const initialProfessional = ref({
@@ -829,7 +830,7 @@ const initialProfessional = ref({
   availability_end_time: '',
   qualifications_text: '',
   institution_id: null as number | null,
-  consultation_charge: '' as number | ''
+  consultation_charge: '' as number | '' | null
 })
 
 const savingProfessional = ref(false)
@@ -1039,6 +1040,7 @@ const hydrateAcademicDocuments = async () => {
       }
     })
     academicDocuments.value = response?.data || []
+    sharedAcademicDocuments.value = academicDocuments.value
   } catch {
     // ignore initial load errors
   }
@@ -1204,6 +1206,7 @@ const onAcademicSelected = async (event: Event) => {
 
     if (response.data) {
       academicDocuments.value = [response.data, ...academicDocuments.value]
+      sharedAcademicDocuments.value = academicDocuments.value
     }
 
     toast.add({
@@ -1212,12 +1215,7 @@ const onAcademicSelected = async (event: Event) => {
       color: 'green'
     })
   } catch (error) {
-    const err = error as { data?: { message?: string; errors?: Record<string, string[]> } }
-    const firstValidationMessage = err?.data?.errors
-      ? Object.values(err.data.errors)[0]?.[0]
-      : null
-
-    academicError.value = firstValidationMessage || err?.data?.message || 'Unable to upload document.'
+    academicError.value = uploadErrorMessage(error, 'Unable to upload document.')
   } finally {
     uploadingAcademic.value = false
     activeAcademicType.value = null
@@ -1239,6 +1237,7 @@ const removeAcademic = async (id: number) => {
     })
 
     academicDocuments.value = academicDocuments.value.filter(doc => doc.id !== id)
+    sharedAcademicDocuments.value = academicDocuments.value
     toast.add({
       title: 'Document removed',
       description: 'The academic document has been deleted.',
@@ -1400,7 +1399,7 @@ const onSaveProfessional = async () => {
         availability_end_time: professionalState.availability_end_time || null,
         qualifications: qualificationsArray,
         institution_id: professionalState.institution_id,
-        consultation_charge: professionalState.consultation_charge === '' ? null : Number(professionalState.consultation_charge)
+        consultation_charge: professionalState.consultation_charge === '' || professionalState.consultation_charge == null ? null : Number(professionalState.consultation_charge)
       }
     })
 

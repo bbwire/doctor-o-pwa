@@ -16,10 +16,10 @@
       </p>
       <div class="relative mt-7 flex items-center justify-center gap-3">
         <template v-if="!user">
-          <UButton to="/register" size="lg" icon="i-lucide-arrow-right">
+          <UButton to="/auth/register" size="lg" icon="i-lucide-arrow-right">
             Get Started
           </UButton>
-          <UButton to="/login" size="lg" color="gray" variant="soft">
+          <UButton to="/auth/login" size="lg" color="gray" variant="soft">
             Sign In
           </UButton>
         </template>

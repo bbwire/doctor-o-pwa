@@ -653,10 +653,9 @@ const onReasonImageSelected = async (event: Event) => {
       syncReasonFromDom()
     }
   } catch (error) {
-    const err = error as { data?: { message?: string } }
     toast.add({
       title: 'Failed to upload image',
-      description: err?.data?.message || 'Please try again.',
+      description: uploadErrorMessage(error, 'Please try again.'),
       color: 'red'
     })
   } finally {

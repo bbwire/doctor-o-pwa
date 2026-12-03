@@ -6,7 +6,7 @@ export default defineNuxtRouteMiddleware(async () => {
   }
 
   if (!user.value) {
-    return navigateTo('/login')
+    return navigateTo('/auth/login')
   }
 
   if (user.value.role !== 'doctor') {
@@ -15,7 +15,7 @@ export default defineNuxtRouteMiddleware(async () => {
     }
 
     await logout()
-    return navigateTo('/login')
+    return navigateTo('/auth/login')
   }
 })
 

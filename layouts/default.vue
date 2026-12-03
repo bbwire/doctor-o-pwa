@@ -101,14 +101,14 @@
           />
           <UButton
             v-if="!user"
-            to="/login"
+            to="/auth/login"
             variant="ghost"
           >
             Sign In
           </UButton>
           <UButton
             v-if="!user"
-            to="/register"
+            to="/auth/register"
           >
             Get Started
           </UButton>
@@ -226,7 +226,7 @@
     </header>
 
     <NuxtLink
-      v-if="user && user.role === 'doctor'"
+      v-if="showDoctorProfileReminder"
       to="/profile"
       class="block border-b border-amber-200/60 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-900/20 hover:bg-amber-100/80 dark:hover:bg-amber-900/30 transition-colors cursor-pointer"
     >
@@ -236,7 +236,7 @@
           icon="i-lucide-alert-circle"
           variant="soft"
           title="Complete your doctor profile"
-          description="Add your speciality, licence number and documents so we can review and approve your account. Click to go to Profile."
+          :description="doctorProfileReminder"
         />
       </div>
     </NuxtLink>
@@ -472,11 +472,77 @@ async function fetchRecentNotifications () {
   }
 }
 
+const doctorAcademicDocuments = useState('doctor.academicDocuments', () => null)
+
+const requiredDoctorDocuments = [
+  { key: 'o_level', label: 'O level certificate' },
+  { key: 'a_level', label: 'A level certificate' },
+  { key: 'bachelors', label: "Bachelor's degree" },
+  { key: 'medical_council_registration', label: 'medical council registration' },
+  { key: 'annual_practicing_license', label: 'annual practicing license' },
+  { key: 'cv', label: 'CV' }
+]
+
+function currentDoctorDocuments () {
+  if (Array.isArray(doctorAcademicDocuments.value)) return doctorAcademicDocuments.value
+  const fromUser = user.value?.healthcare_professional?.academic_documents
+  return Array.isArray(fromUser) ? fromUser : null
+}
+
+const doctorProfileGaps = computed(() => {
+  if (!user.value || user.value.role !== 'doctor') return []
+  const documents = currentDoctorDocuments()
+  if (!documents) return []
+
+  const profile = user.value.healthcare_professional || {}
+  const gaps = []
+  if (!String(profile.speciality || '').trim()) gaps.push('speciality')
+  if (!String(profile.license_number || '').trim()) gaps.push('licence number')
+
+  const uploaded = new Set(documents.map(doc => doc?.type).filter(Boolean))
+  for (const doc of requiredDoctorDocuments) {
+    if (!uploaded.has(doc.key)) gaps.push(doc.label)
+  }
+  return gaps
+})
+
+const showDoctorProfileReminder = computed(() => doctorProfileGaps.value.length > 0)
+
+const doctorProfileReminder = computed(() => {
+  const gaps = doctorProfileGaps.value
+  if (!gaps.length) return ''
+  return `Add your ${gaps.join(', ')} so we can review and approve your account.`
+})
+
+async function fetchDoctorAcademicDocuments () {
+  if (!user.value || user.value.role !== 'doctor') {
+    doctorAcademicDocuments.value = null
+    return
+  }
+  try {
+    const res = await $fetch('/doctor/academic-documents', {
+      baseURL: config.public.apiBase,
+      headers: {
+        Authorization: `Bearer ${token.value || tokenCookie.value || ''}`,
+        Accept: 'application/json'
+      }
+    })
+    doctorAcademicDocuments.value = Array.isArray(res?.data) ? res.data : []
+  } catch {
+    if (!Array.isArray(doctorAcademicDocuments.value)) {
+      doctorAcademicDocuments.value = []
+    }
+  }
+}
+
 watch(user, (u) => {
   if (u) {
     fetchRecentNotifications()
     fetchHeaderWallet()
     fetchHeaderDoctorWallet()
+    fetchDoctorAcademicDocuments()
+  } else {
+    doctorAcademicDocuments.value = null
   }
 }, { immediate: true })
 
@@ -520,7 +586,7 @@ async function confirmSignOut () {
   try {
     await logout()
     signOutOpen.value = false
-    await router.push('/login')
+    await router.push('/auth/login')
   } finally {
     signingOut.value = false
   }

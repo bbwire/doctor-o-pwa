@@ -844,7 +844,7 @@ async function submitInvestigationUpload () {
   } catch (e: any) {
     toast.add({
       title: 'Upload failed',
-      description: e?.data?.message || 'Please try again.',
+      description: uploadErrorMessage(e, 'Please try again.'),
       color: 'red',
     })
   } finally {
