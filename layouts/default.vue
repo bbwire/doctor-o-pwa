@@ -71,12 +71,6 @@
 
 
         <div class="flex items-center gap-2 shrink-0">
-          <span
-            v-if="user"
-            class="hidden lg:inline-flex items-center rounded-full border border-gray-300/80 dark:border-gray-700 px-2.5 py-1 text-[11px] font-semibold text-gray-700 dark:text-gray-300"
-          >
-            {{ userRoleLabel }}
-          </span>
           <NuxtLink
             v-if="user && user.role === 'patient'"
             to="/wallet"
@@ -128,14 +122,104 @@
                 aria-label="Notifications"
               />
             </UDropdown>
-            <UDropdown :items="profileMenuItems" :popper="{ placement: 'bottom-end' }">
-              <UAvatar
-                :alt="user?.name || 'User'"
-                :src="headerAvatarSrc"
-                size="sm"
-                class="cursor-pointer"
+            <div class="relative">
+              <button
+                type="button"
+                class="flex items-center gap-2 rounded-full border border-gray-200 bg-white py-1 pl-1 pr-2 text-left shadow-sm transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800"
+                :aria-expanded="profileMenuOpen"
+                aria-haspopup="menu"
+                aria-label="Account menu"
+                @click="profileMenuOpen = !profileMenuOpen"
+              >
+                <UAvatar
+                  :alt="user?.name || 'User'"
+                  :src="headerAvatarSrc"
+                  size="sm"
+                />
+                <span class="hidden min-w-0 sm:block">
+                  <span class="block max-w-[9rem] truncate text-xs font-semibold text-gray-900 dark:text-white">
+                    {{ user?.name || 'Account' }}
+                  </span>
+                  <span class="block text-[10px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    {{ userRoleLabel }}
+                  </span>
+                </span>
+                <UIcon name="i-lucide-chevron-down" class="h-3.5 w-3.5 shrink-0 text-gray-500" />
+              </button>
+              <button
+                v-if="profileMenuOpen"
+                type="button"
+                class="fixed inset-0 z-40 cursor-default"
+                aria-label="Close account menu"
+                @click="profileMenuOpen = false"
               />
-            </UDropdown>
+              <div
+                v-if="profileMenuOpen"
+                class="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+                role="menu"
+              >
+                <div class="flex items-center gap-3 px-2 py-2">
+                  <UAvatar
+                    :alt="user?.name || 'User'"
+                    :src="headerAvatarSrc"
+                    size="md"
+                  />
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">
+                      {{ user?.name || 'Account' }}
+                    </p>
+                    <p class="truncate text-xs text-gray-500 dark:text-gray-400">
+                      {{ user?.email }}
+                    </p>
+                    <p v-if="user?.patient_number" class="truncate font-mono text-xs text-primary-600 dark:text-primary-300">
+                      {{ user.patient_number }}
+                    </p>
+                    <p class="text-[11px] font-medium uppercase tracking-wide text-gray-400">
+                      {{ userRoleLabel }}
+                    </p>
+                  </div>
+                </div>
+                <div class="my-1 border-t border-gray-200 dark:border-gray-800" />
+                <NuxtLink
+                  to="/profile"
+                  class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+                  role="menuitem"
+                  @click="profileMenuOpen = false"
+                >
+                  <UIcon name="i-lucide-user" class="h-4 w-4" />
+                  Profile
+                </NuxtLink>
+                <NuxtLink
+                  v-if="user?.role === 'patient'"
+                  to="/wallet"
+                  class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+                  role="menuitem"
+                  @click="profileMenuOpen = false"
+                >
+                  <UIcon name="i-lucide-wallet" class="h-4 w-4" />
+                  Wallet
+                </NuxtLink>
+                <NuxtLink
+                  v-if="user?.role === 'doctor'"
+                  to="/doctor/wallet"
+                  class="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+                  role="menuitem"
+                  @click="profileMenuOpen = false"
+                >
+                  <UIcon name="i-lucide-wallet" class="h-4 w-4" />
+                  Revenue
+                </NuxtLink>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                  role="menuitem"
+                  @click="askSignOut"
+                >
+                  <UIcon name="i-lucide-log-out" class="h-4 w-4" />
+                  Sign out
+                </button>
+              </div>
+            </div>
           </template>
         </div>
       </div>
@@ -213,6 +297,34 @@
         </div>
       </div>
     </footer>
+
+    <UModal v-model="signOutOpen">
+      <div class="space-y-4 p-6">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+          Sign out?
+        </h3>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          You will need to sign in again to book a visit, join a consultation, or view your records.
+        </p>
+        <div class="flex justify-end gap-2 pt-2">
+          <UButton
+            variant="outline"
+            color="neutral"
+            :disabled="signingOut"
+            @click="signOutOpen = false"
+          >
+            Stay signed in
+          </UButton>
+          <UButton
+            color="red"
+            :loading="signingOut"
+            @click="confirmSignOut"
+          >
+            Sign out
+          </UButton>
+        </div>
+      </div>
+    </UModal>
   </div>
 </template>
 
@@ -368,18 +480,6 @@ watch(user, (u) => {
   }
 }, { immediate: true })
 
-const profileMenuItems = [
-  [{
-    label: 'Profile',
-    icon: 'i-lucide-user',
-    to: '/profile'
-  }, {
-    label: 'Sign out',
-    icon: 'i-lucide-log-out',
-    click: () => handleLogout()
-  }]
-]
-
 const patientNavItems = [
   { label: 'Home', icon: 'i-lucide-layout-dashboard', to: '/dashboard' },
   { label: 'Book', icon: 'i-lucide-calendar-plus', to: '/consultations/book' },
@@ -400,10 +500,31 @@ const mobileNavItems = computed(() => {
   return user.value?.role === 'doctor' ? doctorNavItems : patientNavItems
 })
 
+const profileMenuOpen = ref(false)
+const signOutOpen = ref(false)
+const signingOut = ref(false)
+
 const userRoleLabel = computed(() => {
   if (!user.value) return ''
-  return user.value.role === 'doctor' ? 'Logged in as Healthcare professional' : 'Logged in as Patient'
+  return user.value.role === 'doctor' ? 'Healthcare professional' : 'Patient'
 })
+
+function askSignOut () {
+  profileMenuOpen.value = false
+  signOutOpen.value = true
+}
+
+async function confirmSignOut () {
+  if (signingOut.value) return
+  signingOut.value = true
+  try {
+    await logout()
+    signOutOpen.value = false
+    await router.push('/login')
+  } finally {
+    signingOut.value = false
+  }
+}
 
 function isMobileNavActive (item) {
   const path = item.to
@@ -420,10 +541,6 @@ function isMobileNavActive (item) {
   return route.path === path || route.path.startsWith(path + '/')
 }
 
-const handleLogout = async () => {
-  await logout()
-  await router.push('/login')
-}
 </script>
 
 <style scoped>
