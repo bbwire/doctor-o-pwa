@@ -113,21 +113,96 @@
             Get Started
           </UButton>
           <template v-else>
-            <UDropdown :items="notificationMenuItems" :popper="{ placement: 'bottom-end' }">
-              <span class="relative inline-flex">
-                <UButton
-                  icon="i-lucide-bell"
-                  variant="ghost"
-                  size="sm"
-                  color="neutral"
-                  aria-label="Notifications"
-                />
+            <div class="relative">
+              <button
+                type="button"
+                class="relative inline-flex rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+                :aria-expanded="notificationsOpen"
+                aria-haspopup="menu"
+                aria-label="Notifications"
+                @click="toggleNotifications"
+              >
+                <UIcon name="i-lucide-bell" class="h-5 w-5" />
                 <span
                   v-if="hasUnreadNotifications"
-                  class="pointer-events-none absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-950"
+                  class="pointer-events-none absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-950"
                 />
-              </span>
-            </UDropdown>
+              </button>
+              <button
+                v-if="notificationsOpen"
+                type="button"
+                class="fixed inset-0 z-40 cursor-default"
+                aria-label="Close notifications"
+                @click="notificationsOpen = false"
+              />
+              <div
+                v-if="notificationsOpen"
+                class="absolute right-0 z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+                role="menu"
+              >
+                <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
+                  <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                    Notifications
+                  </p>
+                  <NuxtLink
+                    to="/notifications"
+                    class="text-xs font-medium text-primary-600 hover:text-primary-500 dark:text-primary-400"
+                    @click="notificationsOpen = false"
+                  >
+                    View all
+                  </NuxtLink>
+                </div>
+                <p
+                  v-if="!recentNotifications.length"
+                  class="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400"
+                >
+                  No notifications yet
+                </p>
+                <ul v-else class="max-h-[22rem] overflow-y-auto">
+                  <li
+                    v-for="item in recentNotifications.slice(0, 6)"
+                    :key="item.id"
+                    class="border-b border-gray-100 last:border-b-0 dark:border-gray-800"
+                  >
+                    <NuxtLink
+                      :to="notificationTarget(item)"
+                      class="flex items-start gap-3 px-4 py-3 transition hover:bg-gray-50 dark:hover:bg-gray-800/80"
+                      :class="item.read_at ? '' : 'bg-primary-50/70 dark:bg-primary-950/30'"
+                      @click="notificationsOpen = false"
+                    >
+                      <span
+                        class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                        :class="item.read_at
+                          ? 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                          : 'bg-primary-500/15 text-primary-600 dark:text-primary-300'"
+                      >
+                        <UIcon name="i-lucide-bell" class="h-4 w-4" />
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="flex items-start justify-between gap-2">
+                          <span class="text-sm font-medium leading-5 text-gray-900 dark:text-white">
+                            {{ item.title }}
+                          </span>
+                          <span
+                            v-if="!item.read_at"
+                            class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary-500"
+                          />
+                        </span>
+                        <span
+                          v-if="item.body"
+                          class="mt-0.5 line-clamp-2 block text-xs leading-5 text-gray-500 dark:text-gray-400"
+                        >
+                          {{ item.body }}
+                        </span>
+                        <span class="mt-1 block text-[11px] text-gray-400 dark:text-gray-500">
+                          {{ formatDateTime(item.created_at) }}
+                        </span>
+                      </span>
+                    </NuxtLink>
+                  </li>
+                </ul>
+              </div>
+            </div>
             <div class="relative">
               <button
                 type="button"
@@ -135,7 +210,7 @@
                 :aria-expanded="profileMenuOpen"
                 aria-haspopup="menu"
                 aria-label="Account menu"
-                @click="profileMenuOpen = !profileMenuOpen"
+                @click="toggleProfile"
               >
                 <UAvatar
                   :alt="user?.name || 'User'"
@@ -307,14 +382,19 @@
     <UModal
       v-model="callAlertOpen"
       :ui="{
-        width: 'sm:max-w-sm',
-        background: 'bg-gray-950',
-        ring: 'ring-1 ring-white/10',
-        rounded: 'rounded-3xl',
-        shadow: 'shadow-2xl shadow-black/40'
+        container: 'flex min-h-full items-center justify-center text-center',
+        padding: 'p-4',
+        margin: 'my-0',
+        base: 'relative flex flex-col bg-transparent text-left shadow-none ring-0',
+        width: 'w-full sm:max-w-sm',
+        background: 'bg-transparent',
+        ring: 'ring-0',
+        rounded: 'rounded-none',
+        shadow: 'shadow-none'
       }"
     >
-      <div class="relative overflow-hidden px-6 py-8 text-center sm:px-8">
+      <div class="overflow-hidden rounded-3xl bg-gray-950 shadow-2xl shadow-black/40 ring-1 ring-white/10">
+      <div class="relative px-6 py-8 text-center sm:px-8">
         <div class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-primary-500/30 to-transparent" />
         <div class="relative mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-primary-500/15 ring-1 ring-primary-300/30">
           <UIcon
@@ -348,6 +428,7 @@
             Not now
           </UButton>
         </div>
+      </div>
       </div>
     </UModal>
 
@@ -583,21 +664,15 @@ async function joinStartedCall () {
   }
 }
 
-const notificationMenuItems = computed(() => {
-  const list = recentNotifications.value || []
-  const items = list.length
-    ? list.slice(0, 5).map(n => {
-        const consultationId = n.data?.consultation_id
-        const to = consultationId && user.value?.role === 'doctor'
-          ? `/doctor/consultations/${consultationId}`
-          : consultationId
-            ? `/consultations/${consultationId}`
-            : '/notifications'
-        return { label: n.title, icon: 'i-lucide-bell', to }
-      })
-    : [{ label: 'No notifications', icon: 'i-lucide-bell-off', to: '/notifications' }]
-  return [items, [{ label: 'View all', icon: 'i-lucide-list', to: '/notifications' }]]
-})
+const { formatDateTime } = useDateFormat()
+
+function notificationTarget (item) {
+  const consultationId = item?.data?.consultation_id
+  if (!consultationId) return '/notifications'
+  return user.value?.role === 'doctor'
+    ? `/doctor/consultations/${consultationId}`
+    : `/consultations/${consultationId}`
+}
 
 async function fetchRecentNotifications () {
   if (!user.value) return
@@ -722,8 +797,24 @@ const mobileNavItems = computed(() => {
 })
 
 const profileMenuOpen = ref(false)
+const notificationsOpen = ref(false)
 const signOutOpen = ref(false)
 const signingOut = ref(false)
+
+function toggleNotifications () {
+  profileMenuOpen.value = false
+  notificationsOpen.value = !notificationsOpen.value
+}
+
+function toggleProfile () {
+  notificationsOpen.value = false
+  profileMenuOpen.value = !profileMenuOpen.value
+}
+
+watch(() => route.fullPath, () => {
+  profileMenuOpen.value = false
+  notificationsOpen.value = false
+})
 
 const userRoleLabel = computed(() => {
   if (!user.value) return ''

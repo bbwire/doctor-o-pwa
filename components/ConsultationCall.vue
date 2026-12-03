@@ -147,14 +147,19 @@
     <UModal
       v-model="doctorNotStartedOpen"
       :ui="{
-        width: 'sm:max-w-sm',
-        background: 'bg-gray-950',
-        ring: 'ring-1 ring-white/10',
-        rounded: 'rounded-3xl',
-        shadow: 'shadow-2xl shadow-black/40'
+        container: 'flex min-h-full items-center justify-center text-center',
+        padding: 'p-4',
+        margin: 'my-0',
+        base: 'relative flex flex-col bg-transparent text-left shadow-none ring-0',
+        width: 'w-full sm:max-w-sm',
+        background: 'bg-transparent',
+        ring: 'ring-0',
+        rounded: 'rounded-none',
+        shadow: 'shadow-none'
       }"
     >
-      <div class="relative overflow-hidden px-6 py-8 text-center sm:px-8">
+      <div class="overflow-hidden rounded-3xl bg-gray-950 shadow-2xl shadow-black/40 ring-1 ring-white/10">
+      <div class="relative px-6 py-8 text-center sm:px-8">
         <div class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-primary-500/25 to-transparent" />
         <div class="relative mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-primary-500/15 ring-1 ring-primary-300/30">
           <UIcon
@@ -193,6 +198,7 @@
             I'll wait
           </UButton>
         </div>
+      </div>
       </div>
     </UModal>
   </div>
