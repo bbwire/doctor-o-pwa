@@ -62,8 +62,8 @@
         />
 
         <div
-          v-if="!remoteStream"
-          class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+          v-if="!remoteVisible"
+          class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black px-6 text-center"
         >
           <div class="flex h-24 w-24 items-center justify-center rounded-full bg-gray-800">
             <UIcon
@@ -264,6 +264,7 @@ async function getIceServers (): Promise<RTCIceServer[]> {
 const {
   localStream,
   remoteStream,
+  remoteMediaReady,
   isCallActive,
   isStarting,
   isConnected,
@@ -278,6 +279,8 @@ const {
   toggleMute,
   toggleVideo
 } = useWebRtcCall(props.role, props.video, fetchSignals, sendSignal, getIceServers)
+
+const remoteVisible = computed(() => props.video ? remoteMediaReady.value : Boolean(remoteStream.value))
 
 const statusText = computed(() => {
   if (peerLeft.value) return `${props.peerName} left the call`

@@ -5,9 +5,29 @@ type CallSignal = {
   created_at?: string
 }
 
+const RELAY_SERVER: RTCIceServer = {
+  urls: [
+    'turn:global.relay.metered.ca:80',
+    'turn:global.relay.metered.ca:80?transport=tcp',
+    'turn:global.relay.metered.ca:443',
+    'turns:global.relay.metered.ca:443?transport=tcp'
+  ],
+  username: 'openrelayproject',
+  credential: 'openrelayproject'
+}
+
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' }
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  RELAY_SERVER
 ]
+
+function withRelay (servers: RTCIceServer[]) {
+  const hasTurn = servers.some((server) => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls]
+    return urls.some(url => typeof url === 'string' && url.startsWith('turn'))
+  })
+  return hasTurn ? servers : [...servers, RELAY_SERVER]
+}
 
 export function useWebRtcCall (
   role: 'doctor' | 'patient',
@@ -18,6 +38,7 @@ export function useWebRtcCall (
 ) {
   const localStream = ref<MediaStream | null>(null)
   const remoteStream = ref<MediaStream | null>(null)
+  const remoteMediaReady = ref(false)
   const peerConnection = ref<RTCPeerConnection | null>(null)
   const isCallActive = ref(false)
   const isStarting = ref(false)
@@ -101,17 +122,27 @@ export function useWebRtcCall (
     pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] })
   }
 
+  function refreshRemoteReady () {
+    const tracks = remoteStream.value?.getTracks() ?? []
+    remoteMediaReady.value = tracks.some(track => track.readyState === 'live' && !track.muted)
+  }
+
   function publishRemoteTrack (track: MediaStreamTrack) {
     const current = remoteStream.value ?? new MediaStream()
     if (!current.getTracks().includes(track)) {
       current.addTrack(track)
     }
     remoteStream.value = new MediaStream(current.getTracks())
-    track.onunmute = () => {
+    const mark = () => {
+      refreshRemoteReady()
       if (remoteStream.value?.getTracks().includes(track)) {
         remoteStream.value = new MediaStream(remoteStream.value.getTracks())
       }
     }
+    track.onunmute = mark
+    track.onmute = mark
+    track.onended = mark
+    refreshRemoteReady()
   }
 
   function closePeer () {
@@ -119,6 +150,7 @@ export function useWebRtcCall (
     peerConnection.value = null
     pc?.close()
     remoteStream.value = null
+    remoteMediaReady.value = false
     pendingRemoteIce.length = 0
     pendingLocalIce.length = 0
     localIceOpen = false
@@ -327,17 +359,14 @@ export function useWebRtcCall (
   async function maybeOfferAgain () {
     if (role !== 'doctor' || ended || !mySession || !remoteSessionId || isConnected.value) return
     const pc = peerConnection.value
-    if (pc?.connectionState === 'connected') return
     const now = Date.now()
-    const waitingForAnswer = Boolean(
-      pc
-      && pc.signalingState === 'have-local-offer'
-      && offeredForSession === remoteSessionId
-      && now - offerSentAt < 6000
+    const noAnswerYet = !pc || (
+      pc.signalingState === 'have-local-offer'
+      && now - offerSentAt > 12000
     )
-    if (waitingForAnswer) return
-    if (pc?.connectionState === 'connecting' && now - offerSentAt < 6000) return
-    if (now - lastOfferAttemptAt < 2000) return
+    const failed = pc?.connectionState === 'failed'
+    if (!noAnswerYet && !failed) return
+    if (now - lastOfferAttemptAt < 4000) return
     lastOfferAttemptAt = now
     offeredForSession = null
     await offerTo(remoteSessionId)
@@ -519,7 +548,7 @@ export function useWebRtcCall (
       mySession = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
         : `s-${Date.now()}-${Math.random().toString(16).slice(2)}`
-      iceServers = await getIceServers().catch(() => DEFAULT_ICE_SERVERS)
+      iceServers = withRelay(await getIceServers().catch(() => DEFAULT_ICE_SERVERS))
       if (!iceServers.length) iceServers = DEFAULT_ICE_SERVERS
       isCallActive.value = true
       await sendSignal('ready', { sessionId: mySession })
@@ -618,6 +647,7 @@ export function useWebRtcCall (
   return {
     localStream,
     remoteStream,
+    remoteMediaReady,
     isCallActive,
     isStarting,
     isConnected,
