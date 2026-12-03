@@ -42,6 +42,7 @@ export function useWebRtcCall (
   let localIceOpen = false
   let operation: Promise<void> = Promise.resolve()
   let lastIceRestartAt = 0
+  let lastOfferAttemptAt = 0
   let iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS
 
   const processedSignalIds = new Set<number>()
@@ -158,12 +159,26 @@ export function useWebRtcCall (
     }
   }
 
+  function localIcePayload (candidate: RTCIceCandidate | null) {
+    if (!candidate || !mySession) return null
+    const json = typeof candidate.toJSON === 'function'
+      ? candidate.toJSON()
+      : {
+          candidate: candidate.candidate,
+          sdpMid: candidate.sdpMid,
+          sdpMLineIndex: candidate.sdpMLineIndex
+        }
+    const line = typeof json.candidate === 'string' ? json.candidate.trim() : ''
+    if (!line) return null
+    return { ...json, candidate: line, sessionId: mySession }
+  }
+
   function createPeerConnection () {
     const pc = new RTCPeerConnection({ iceServers })
 
     pc.onicecandidate = (event) => {
-      if (!event.candidate || !mySession) return
-      const payload = { ...event.candidate.toJSON(), sessionId: mySession }
+      const payload = localIcePayload(event.candidate)
+      if (!payload) return
       if (!localIceOpen) {
         pendingLocalIce.push(payload)
         return
@@ -217,8 +232,21 @@ export function useWebRtcCall (
       await flushLocalIce()
     } catch (error) {
       offeredForSession = null
+      closePeer()
       throw error
     }
+  }
+
+  async function maybeOfferAgain () {
+    if (role !== 'doctor' || ended || !mySession || !remoteSessionId || isConnected.value) return
+    const pc = peerConnection.value
+    if (pc && (pc.connectionState === 'connecting' || pc.connectionState === 'connected')) return
+    if (pc && pc.signalingState === 'have-local-offer' && offeredForSession === remoteSessionId) return
+    const now = Date.now()
+    if (now - lastOfferAttemptAt < 2000) return
+    lastOfferAttemptAt = now
+    offeredForSession = null
+    await offerTo(remoteSessionId)
   }
 
   async function handleReady (payload: Record<string, any>) {
@@ -273,12 +301,10 @@ export function useWebRtcCall (
     const replace = Boolean(pcExisting && (pcExisting.signalingState !== 'stable' || appliedOfferSdp))
     if (replace) closePeer()
 
-    const created = !peerConnection.value
     const pc = peerConnection.value ?? createPeerConnection()
-    if (created || replace) addLocalTracks(pc)
-
     await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }))
     appliedOfferSdp = sdp
+    addLocalTracks(pc)
     await flushRemoteIce()
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
@@ -340,9 +366,15 @@ export function useWebRtcCall (
     }
   }
 
+  function shouldRevisit (signal: CallSignal) {
+    if (isConnected.value) return false
+    if ((signalFailures.get(signal.id) ?? 0) >= 3) return false
+    return signal.type === 'ready' || signal.type === 'offer' || signal.type === 'answer'
+  }
+
   async function processSignals (signals: CallSignal[]) {
     for (const signal of signals) {
-      if (processedSignalIds.has(signal.id)) continue
+      if (processedSignalIds.has(signal.id) && !shouldRevisit(signal)) continue
       try {
         await handleSignal(signal)
         processedSignalIds.add(signal.id)
@@ -366,9 +398,10 @@ export function useWebRtcCall (
     pollRunning = true
     try {
       const signals = await fetchSignals(lastProcessedId > 0 ? lastProcessedId : undefined)
-      if (signals.length) {
-        await enqueue(() => processSignals(signals))
-      }
+      await enqueue(async () => {
+        if (signals.length) await processSignals(signals)
+        await maybeOfferAgain()
+      })
     } catch {
       // The next poll retries.
     } finally {

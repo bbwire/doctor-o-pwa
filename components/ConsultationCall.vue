@@ -78,6 +78,9 @@
             {{ video ? 'Your camera is on.' : 'Your microphone is on.' }}
             {{ peerName }} will appear here when they join.
           </p>
+          <p v-if="callError" class="max-w-sm text-sm text-red-300">
+            {{ callError }}
+          </p>
         </div>
         <div
           v-else
