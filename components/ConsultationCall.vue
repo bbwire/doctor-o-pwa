@@ -1,0 +1,246 @@
+<template>
+  <div class="flex h-full min-h-0 w-full flex-1 flex-col bg-black">
+    <div
+      v-if="!isCallActive"
+      class="flex flex-1 items-center justify-center p-6 sm:p-8"
+    >
+      <div class="flex w-full max-w-2xl flex-col items-center rounded-2xl border border-gray-800 bg-gray-900/95 px-8 py-12 shadow-xl sm:px-12 sm:py-16">
+        <div class="mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-gray-800/80 sm:h-24 sm:w-24">
+          <UIcon
+            :name="video ? 'i-lucide-video' : 'i-lucide-phone'"
+            class="h-10 w-10 text-gray-400 sm:h-12 sm:w-12"
+          />
+        </div>
+        <div class="mb-8 space-y-2 text-center">
+          <p class="text-lg font-semibold text-gray-100 sm:text-xl">
+            {{ video ? 'Video' : 'Audio' }} consultation
+          </p>
+          <p v-if="subtitle" class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            {{ subtitleLabel }}
+          </p>
+          <p v-if="subtitle" class="font-mono text-base font-bold text-primary-400 sm:text-lg">
+            {{ subtitle }}
+          </p>
+          <p class="text-sm text-gray-500">
+            With {{ peerName }} · Room {{ consultationId }}
+          </p>
+        </div>
+        <slot name="prejoin" />
+        <UAlert
+          v-if="callError"
+          color="red"
+          variant="soft"
+          :title="callError"
+          class="mb-4 w-full max-w-sm"
+        />
+        <UButton
+          :icon="video ? 'i-lucide-video' : 'i-lucide-phone'"
+          size="lg"
+          class="w-full min-w-[200px] sm:w-auto"
+          :loading="isStarting"
+          :disabled="isStarting"
+          @click="startCall"
+        >
+          {{ role === 'doctor' ? 'Start' : 'Join' }} {{ video ? 'video' : 'audio' }} call
+        </UButton>
+      </div>
+    </div>
+
+    <template v-else>
+      <div class="relative min-h-0 flex-1">
+        <VideoDisplay
+          v-if="video"
+          :stream="remoteStream"
+          video-class="h-full w-full object-cover"
+        />
+        <audio
+          v-else
+          ref="remoteAudioRef"
+          autoplay
+          playsinline
+          class="hidden"
+        />
+
+        <div
+          v-if="!remoteStream"
+          class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+        >
+          <div class="flex h-24 w-24 items-center justify-center rounded-full bg-gray-800">
+            <UIcon
+              :name="video ? 'i-lucide-video' : 'i-lucide-phone'"
+              class="h-10 w-10 text-gray-400"
+            />
+          </div>
+          <p class="text-base font-medium text-gray-100">
+            {{ statusText }}
+          </p>
+          <p class="max-w-sm text-sm text-gray-400">
+            {{ video ? 'Your camera is on.' : 'Your microphone is on.' }}
+            {{ peerName }} will appear here when they join.
+          </p>
+        </div>
+        <div
+          v-else
+          class="absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-xs text-gray-100"
+        >
+          {{ statusText }}
+        </div>
+
+        <UAlert
+          v-if="callError && remoteStream"
+          color="red"
+          variant="soft"
+          :title="callError"
+          class="absolute inset-x-3 top-12"
+        />
+
+        <div
+          v-if="video && localStream && !isVideoOff"
+          class="absolute bottom-3 right-3 h-28 w-20 overflow-hidden rounded-xl border border-white/20 shadow-lg sm:h-36 sm:w-28"
+        >
+          <VideoDisplay
+            :stream="localStream"
+            muted
+            video-class="h-full w-full object-cover -scale-x-100"
+          />
+        </div>
+      </div>
+
+      <div class="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-gray-800 bg-gray-900/95 p-3 pb-safe">
+        <UButton
+          :icon="isMuted ? 'i-lucide-mic-off' : 'i-lucide-mic'"
+          :color="isMuted ? 'red' : 'neutral'"
+          variant="soft"
+          size="md"
+          @click="toggleMute"
+        >
+          {{ isMuted ? 'Unmute' : 'Mute' }}
+        </UButton>
+        <UButton
+          v-if="video"
+          :icon="isVideoOff ? 'i-lucide-video-off' : 'i-lucide-video'"
+          :color="isVideoOff ? 'red' : 'neutral'"
+          variant="soft"
+          size="md"
+          @click="toggleVideo"
+        >
+          {{ isVideoOff ? 'Camera off' : 'Camera' }}
+        </UButton>
+        <UButton
+          color="red"
+          variant="soft"
+          size="md"
+          icon="i-lucide-phone-off"
+          @click="hangUp"
+        >
+          End call
+        </UButton>
+        <slot />
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+const props = withDefaults(defineProps<{
+  consultationId: string
+  role: 'doctor' | 'patient'
+  video: boolean
+  peerName: string
+  subtitle?: string
+  subtitleLabel?: string
+}>(), {
+  subtitle: '',
+  subtitleLabel: ''
+})
+
+const emit = defineEmits<{
+  leave: []
+}>()
+
+const config = useRuntimeConfig()
+const tokenCookie = useCookie<string | null>('auth_token')
+const { token } = useAuth()
+const remoteAudioRef = ref<HTMLAudioElement | null>(null)
+
+const signalPath = computed(() => (
+  props.role === 'doctor'
+    ? `/doctor/consultations/${props.consultationId}/webrtc-signals`
+    : `/consultations/${props.consultationId}/webrtc-signals`
+))
+
+function authHeaders () {
+  return {
+    Authorization: `Bearer ${token.value || tokenCookie.value || ''}`,
+    Accept: 'application/json'
+  }
+}
+
+async function fetchSignals (afterId?: number) {
+  const response = await $fetch<{ data: Array<{ id: number; type: string; payload: Record<string, any>; created_at?: string }> }>(
+    signalPath.value,
+    {
+      baseURL: config.public.apiBase,
+      headers: authHeaders(),
+      query: afterId ? { after_id: afterId } : undefined
+    }
+  )
+  return response?.data ?? []
+}
+
+async function sendSignal (type: string, payload: Record<string, any>) {
+  await $fetch(signalPath.value, {
+    baseURL: config.public.apiBase,
+    method: 'POST',
+    headers: authHeaders(),
+    body: { type, payload }
+  })
+}
+
+async function getIceServers (): Promise<RTCIceServer[]> {
+  const response = await $fetch<{ data: RTCIceServer[] }>('/webrtc/ice-servers', {
+    baseURL: config.public.apiBase,
+    headers: authHeaders()
+  })
+  const servers = Array.isArray(response?.data) ? response.data : []
+  return servers.filter(server => server && server.urls)
+}
+
+const {
+  localStream,
+  remoteStream,
+  isCallActive,
+  isStarting,
+  isConnected,
+  peerPresent,
+  peerLeft,
+  isMuted,
+  isVideoOff,
+  callError,
+  connectionState,
+  startCall,
+  endCall,
+  toggleMute,
+  toggleVideo
+} = useWebRtcCall(props.role, props.video, fetchSignals, sendSignal, getIceServers)
+
+const statusText = computed(() => {
+  if (peerLeft.value) return `${props.peerName} left the call`
+  if (isConnected.value) return 'Connected'
+  if (connectionState.value === 'disconnected') return 'Reconnecting…'
+  if (peerPresent.value) return 'Connecting…'
+  return `Waiting for ${props.peerName} to join`
+})
+
+watch([remoteStream, remoteAudioRef], () => {
+  const audio = remoteAudioRef.value
+  if (!audio || props.video) return
+  audio.srcObject = remoteStream.value
+  if (remoteStream.value) void audio.play().catch(() => {})
+})
+
+async function hangUp () {
+  await endCall()
+  emit('leave')
+}
+</script>

@@ -1,80 +1,195 @@
-// Keep to 3 or fewer to avoid "Using five or more STUN/TURN servers slows down discovery"
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'turn:freeturn.net:3478', username: 'free', credential: 'free' }
+type CallSignal = {
+  id: number
+  type: string
+  payload: Record<string, any>
+  created_at?: string
+}
+
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' }
 ]
 
 export function useWebRtcCall (
-  consultationId: string,
   role: 'doctor' | 'patient',
-  fetchSignals: (opts?: { since?: string; afterId?: number }) => Promise<Array<{ id: number; type: string; payload: any; created_at: string }>>,
-  sendSignal: (type: string, payload: any) => Promise<void>
+  video: boolean,
+  fetchSignals: (afterId?: number) => Promise<CallSignal[]>,
+  sendSignal: (type: string, payload: Record<string, any>) => Promise<void>,
+  getIceServers: () => Promise<RTCIceServer[]>
 ) {
   const localStream = ref<MediaStream | null>(null)
   const remoteStream = ref<MediaStream | null>(null)
   const peerConnection = ref<RTCPeerConnection | null>(null)
   const isCallActive = ref(false)
+  const isStarting = ref(false)
   const isConnected = ref(false)
+  const peerPresent = ref(false)
+  const peerLeft = ref(false)
   const isMuted = ref(false)
   const isVideoOff = ref(false)
   const callError = ref<string | null>(null)
-  const lastProcessedId = ref<number>(0)
-  const processedSignalIds = new Set<number>()
-  let signalPollInterval: ReturnType<typeof setInterval> | null = null
+  const connectionState = ref<RTCPeerConnectionState | 'new'>('new')
 
-  async function getLocalStream (video: boolean = true) {
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera/microphone access is not supported in this browser.')
+  let mySession = ''
+  let remoteSessionId = ''
+  let offeredForSession: string | null = null
+  let appliedOfferSdp = ''
+  let answeredOfferSdp = ''
+  let readySent = false
+  let ended = false
+  let lastProcessedId = 0
+  let pollTimer: ReturnType<typeof setInterval> | null = null
+  let pollRunning = false
+  let localIceOpen = false
+  let operation: Promise<void> = Promise.resolve()
+  let lastIceRestartAt = 0
+  let iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS
+
+  const processedSignalIds = new Set<number>()
+  const signalFailures = new Map<number, number>()
+  const pendingRemoteIce: RTCIceCandidateInit[] = []
+  const pendingLocalIce: RTCIceCandidateInit[] = []
+
+  function enqueue (task: () => Promise<void>) {
+    const run = operation.then(task, task)
+    operation = run.then(() => {}, () => {})
+    return run
+  }
+
+  function errorMessage (error: unknown, fallback: string) {
+    if (error && typeof error === 'object' && 'message' in error && (error as { message?: string }).message) {
+      return String((error as { message: string }).message)
+    }
+    return fallback
+  }
+
+  async function getLocalStream () {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Camera and microphone access is not supported in this browser.')
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: video
+        ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+        : false
+    })
+    if (video && stream.getVideoTracks().length === 0) {
+      stream.getTracks().forEach(track => track.stop())
+      throw new Error('No video track from the camera.')
+    }
+    localStream.value = stream
+    isMuted.value = false
+    isVideoOff.value = false
+    return stream
+  }
+
+  function addLocalTracks (pc: RTCPeerConnection) {
+    const stream = localStream.value
+    if (!stream) return
+    stream.getAudioTracks().forEach((track) => {
+      pc.addTrack(track, stream)
+    })
+    if (!video) return
+    const videoTrack = stream.getVideoTracks()[0]
+    if (videoTrack) {
+      pc.addTrack(videoTrack, stream)
+      return
+    }
+    // Keep a video section in the call so the camera can be turned back on
+    // without a second round of signaling.
+    pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] })
+  }
+
+  function publishRemoteTrack (track: MediaStreamTrack) {
+    const current = remoteStream.value ?? new MediaStream()
+    if (!current.getTracks().includes(track)) {
+      current.addTrack(track)
+    }
+    remoteStream.value = new MediaStream(current.getTracks())
+    track.onunmute = () => {
+      if (remoteStream.value?.getTracks().includes(track)) {
+        remoteStream.value = new MediaStream(remoteStream.value.getTracks())
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: video ? true : false,
-        audio: true
-      })
-      if (video && stream.getVideoTracks().length === 0) {
-        stream.getTracks().forEach(t => t.stop())
-        throw new Error('No video track from camera.')
+    }
+  }
+
+  function closePeer () {
+    const pc = peerConnection.value
+    peerConnection.value = null
+    pc?.close()
+    remoteStream.value = null
+    pendingRemoteIce.length = 0
+    pendingLocalIce.length = 0
+    localIceOpen = false
+    appliedOfferSdp = ''
+    answeredOfferSdp = ''
+    connectionState.value = 'new'
+    isConnected.value = false
+  }
+
+  function videoSenderOf (pc: RTCPeerConnection) {
+    return pc.getSenders().find((sender) => {
+      if (sender.track?.kind === 'video') return true
+      return pc.getTransceivers().some(transceiver =>
+        transceiver.sender === sender && transceiver.receiver.track?.kind === 'video'
+      )
+    })
+  }
+
+  async function flushLocalIce () {
+    localIceOpen = true
+    const queued = pendingLocalIce.splice(0)
+    for (const payload of queued) {
+      try {
+        await sendSignal('ice-candidate', payload)
+      } catch {
+        // A missed candidate can still be recovered by the ones that follow.
       }
-      localStream.value = stream
-      return stream
-    } catch (e: any) {
-      callError.value = e?.message || 'Could not access camera/microphone'
-      throw e
+    }
+  }
+
+  async function flushRemoteIce () {
+    const pc = peerConnection.value
+    if (!pc?.remoteDescription) return
+    const queued = pendingRemoteIce.splice(0)
+    for (const candidate of queued) {
+      const sessionId = (candidate as { sessionId?: string }).sessionId
+      if (remoteSessionId && sessionId && sessionId !== remoteSessionId) continue
+      await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {})
     }
   }
 
   function createPeerConnection () {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+    const pc = new RTCPeerConnection({ iceServers })
 
     pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        sendSignal('ice-candidate', event.candidate.toJSON())
+      if (!event.candidate || !mySession) return
+      const payload = { ...event.candidate.toJSON(), sessionId: mySession }
+      if (!localIceOpen) {
+        pendingLocalIce.push(payload)
+        return
       }
+      void sendSignal('ice-candidate', payload).catch(() => {})
     }
 
     pc.ontrack = (event) => {
-      const incomingStream = event.streams?.[0]
-      if (incomingStream) {
-        // Use a new MediaStream so Vue reactivity updates when more tracks arrive
-        remoteStream.value = new MediaStream(incomingStream.getTracks())
-      } else {
-        // Fallback: some browsers don't populate event.streams; build stream from track
-        let stream = remoteStream.value
-        if (!stream) {
-          stream = new MediaStream()
-          remoteStream.value = stream
-        }
-        stream.addTrack(event.track)
-        remoteStream.value = new MediaStream(stream.getTracks())
-      }
+      publishRemoteTrack(event.track)
     }
 
     pc.onconnectionstatechange = () => {
-      const state = pc.connectionState
-      isConnected.value = state === 'connected'
-      if (state === 'failed') {
-        callError.value = 'Connection failed. Check your network or try again.'
+      if (peerConnection.value !== pc) return
+      connectionState.value = pc.connectionState
+      isConnected.value = pc.connectionState === 'connected'
+      if (pc.connectionState === 'failed') {
+        callError.value = 'The connection dropped. Reconnecting…'
+        const now = Date.now()
+        if (role === 'doctor' && remoteSessionId && now - lastIceRestartAt > 4000) {
+          lastIceRestartAt = now
+          const session = remoteSessionId
+          offeredForSession = null
+          void enqueue(() => offerTo(session)).catch(() => {})
+        }
+      } else if (pc.connectionState === 'connected') {
+        callError.value = null
       }
     }
 
@@ -82,156 +197,305 @@ export function useWebRtcCall (
     return pc
   }
 
-  const pendingIceCandidates: RTCIceCandidateInit[] = []
-
-  async function addPendingIceCandidates () {
-    const pc = peerConnection.value
-    if (!pc || !pc.remoteDescription) return
-    while (pendingIceCandidates.length) {
-      const c = pendingIceCandidates.shift()!
-      await pc.addIceCandidate(new RTCIceCandidate(c))
+  async function offerTo (peerSession: string) {
+    if (!mySession || role !== 'doctor') return
+    offeredForSession = peerSession
+    remoteSessionId = peerSession
+    try {
+      closePeer()
+      remoteSessionId = peerSession
+      const pc = createPeerConnection()
+      addLocalTracks(pc)
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      await sendSignal('offer', {
+        type: offer.type,
+        sdp: offer.sdp,
+        sessionId: mySession,
+        forSession: peerSession
+      })
+      await flushLocalIce()
+    } catch (error) {
+      offeredForSession = null
+      throw error
     }
   }
 
-  async function processSignals (signals: Array<{ id: number; type: string; payload: any; created_at: string }>) {
+  async function handleReady (payload: Record<string, any>) {
+    const sessionId = String(payload.sessionId || '')
+    if (!sessionId) return
+    peerLeft.value = false
+    peerPresent.value = true
+    remoteSessionId = sessionId
+    if (role === 'doctor' && offeredForSession !== sessionId) {
+      await offerTo(sessionId)
+    }
+  }
+
+  function handleLeave (payload: Record<string, any>) {
+    const sessionId = String(payload.sessionId || '')
+    if (remoteSessionId && sessionId && sessionId !== remoteSessionId) return
+    peerLeft.value = true
+    peerPresent.value = false
+    remoteSessionId = ''
+    offeredForSession = null
+    closePeer()
+  }
+
+  async function handleOffer (payload: Record<string, any>) {
+    if (role !== 'patient' || !mySession) return
+    if (payload.forSession !== mySession) return
+    const sdp = String(payload.sdp || '')
+    if (!sdp) return
+
+    remoteSessionId = String(payload.sessionId || remoteSessionId || '')
+    peerPresent.value = true
+    peerLeft.value = false
+
+    if (sdp === answeredOfferSdp) return
+
+    const pcExisting = peerConnection.value
+    if (
+      sdp === appliedOfferSdp
+      && pcExisting?.localDescription?.type === 'answer'
+      && pcExisting.localDescription.sdp
+    ) {
+      await sendSignal('answer', {
+        type: 'answer',
+        sdp: pcExisting.localDescription.sdp,
+        sessionId: mySession,
+        forSession: remoteSessionId
+      })
+      answeredOfferSdp = sdp
+      return
+    }
+
+    const replace = Boolean(pcExisting && (pcExisting.signalingState !== 'stable' || appliedOfferSdp))
+    if (replace) closePeer()
+
+    const created = !peerConnection.value
+    const pc = peerConnection.value ?? createPeerConnection()
+    if (created || replace) addLocalTracks(pc)
+
+    await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }))
+    appliedOfferSdp = sdp
+    await flushRemoteIce()
+    const answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+    await sendSignal('answer', {
+      type: answer.type,
+      sdp: answer.sdp,
+      sessionId: mySession,
+      forSession: remoteSessionId
+    })
+    answeredOfferSdp = sdp
+    await flushLocalIce()
+  }
+
+  async function handleAnswer (payload: Record<string, any>) {
+    if (role !== 'doctor' || !mySession) return
+    if (payload.forSession !== mySession) return
+    if (remoteSessionId && payload.sessionId && payload.sessionId !== remoteSessionId) return
     const pc = peerConnection.value
-    if (!pc) return
+    if (!pc || pc.signalingState !== 'have-local-offer') return
+    await pc.setRemoteDescription(new RTCSessionDescription({
+      type: 'answer',
+      sdp: String(payload.sdp || '')
+    }))
+    await flushRemoteIce()
+  }
 
-    for (const sig of signals) {
-      if (processedSignalIds.has(sig.id)) continue
-      if (sig.id > lastProcessedId.value) lastProcessedId.value = sig.id
+  async function handleIce (payload: Record<string, any>) {
+    if (!payload?.candidate) return
+    const sessionId = String(payload.sessionId || '')
+    if (remoteSessionId && sessionId && sessionId !== remoteSessionId) return
+    const pc = peerConnection.value
+    if (!pc?.remoteDescription) {
+      pendingRemoteIce.push(payload)
+      return
+    }
+    await pc.addIceCandidate(new RTCIceCandidate(payload)).catch(() => {})
+  }
 
+  async function handleSignal (signal: CallSignal) {
+    const payload = signal.payload ?? {}
+    if (signal.type === 'ready') {
+      await handleReady(payload)
+      return
+    }
+    if (signal.type === 'leave') {
+      handleLeave(payload)
+      return
+    }
+    if (signal.type === 'offer') {
+      await handleOffer(payload)
+      return
+    }
+    if (signal.type === 'answer') {
+      await handleAnswer(payload)
+      return
+    }
+    if (signal.type === 'ice-candidate') {
+      await handleIce(payload)
+    }
+  }
+
+  async function processSignals (signals: CallSignal[]) {
+    for (const signal of signals) {
+      if (processedSignalIds.has(signal.id)) continue
       try {
-        if (sig.type === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload))
-          const answer = await pc.createAnswer()
-          await pc.setLocalDescription(answer)
-          await sendSignal('answer', { type: answer.type, sdp: answer.sdp })
-          await addPendingIceCandidates()
-        } else if (sig.type === 'answer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload))
-          await addPendingIceCandidates()
-        } else if (sig.type === 'ice-candidate' && sig.payload) {
-          if (pc.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {})
-          } else {
-            pendingIceCandidates.push(sig.payload)
-          }
+        await handleSignal(signal)
+        processedSignalIds.add(signal.id)
+        if (signal.id > lastProcessedId) lastProcessedId = signal.id
+      } catch (error) {
+        const attempts = (signalFailures.get(signal.id) ?? 0) + 1
+        signalFailures.set(signal.id, attempts)
+        if (attempts < 3) {
+          callError.value = errorMessage(error, 'Still connecting…')
+          return
         }
-        processedSignalIds.add(sig.id)
-      } catch (e) {
-        // ignore per-signal errors (e.g. duplicate offer/answer)
+        processedSignalIds.add(signal.id)
+        if (signal.id > lastProcessedId) lastProcessedId = signal.id
+        callError.value = 'Could not finish connecting. Ask the other person to leave and join again.'
       }
     }
   }
 
   async function pollSignals () {
+    if (pollRunning || ended) return
+    pollRunning = true
     try {
-      const signals = await fetchSignals(
-        lastProcessedId.value > 0 ? { afterId: lastProcessedId.value } : {}
-      )
+      const signals = await fetchSignals(lastProcessedId > 0 ? lastProcessedId : undefined)
       if (signals.length) {
-        await processSignals(signals)
+        await enqueue(() => processSignals(signals))
       }
     } catch {
-      // ignore
+      // The next poll retries.
+    } finally {
+      pollRunning = false
     }
   }
 
-  async function startCall (video: boolean = true) {
+  async function startCall () {
+    if (isStarting.value || isCallActive.value) return
+    isStarting.value = true
+    ended = false
     callError.value = null
-
-    const stream = await getLocalStream(video)
-    isCallActive.value = true
-
-    await nextTick()
-    await nextTick() // ensure video elements have mounted
-
-    const pc = createPeerConnection()
-    stream.getTracks().forEach(track => pc.addTrack(track, stream))
-
-    if (role === 'doctor') {
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      await sendSignal('offer', { type: offer.type, sdp: offer.sdp })
+    peerLeft.value = false
+    peerPresent.value = false
+    try {
+      await getLocalStream()
+      mySession = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `s-${Date.now()}-${Math.random().toString(16).slice(2)}`
+      iceServers = await getIceServers().catch(() => DEFAULT_ICE_SERVERS)
+      if (!iceServers.length) iceServers = DEFAULT_ICE_SERVERS
+      isCallActive.value = true
+      await sendSignal('ready', { sessionId: mySession })
+      readySent = true
+      await pollSignals()
+      pollTimer = setInterval(() => { void pollSignals() }, 700)
+    } catch (error) {
+      callError.value = errorMessage(error, 'Could not access the camera or microphone.')
+      isCallActive.value = false
+      readySent = false
+      localStream.value?.getTracks().forEach(track => track.stop())
+      localStream.value = null
+    } finally {
+      isStarting.value = false
     }
-
-    signalPollInterval = setInterval(pollSignals, 250)
-    pollSignals()
   }
 
   async function endCall () {
-    if (signalPollInterval) {
-      clearInterval(signalPollInterval)
-      signalPollInterval = null
+    if (ended) return
+    ended = true
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
     }
-    lastProcessedId.value = 0
+    const sessionId = mySession
+    const shouldLeave = readySent && sessionId
+    readySent = false
+    mySession = ''
+    remoteSessionId = ''
+    offeredForSession = null
+    lastProcessedId = 0
     processedSignalIds.clear()
-    pendingIceCandidates.length = 0
-    peerConnection.value?.close()
-    peerConnection.value = null
-    localStream.value?.getTracks().forEach(t => t.stop())
+    signalFailures.clear()
+    closePeer()
+    localStream.value?.getTracks().forEach(track => track.stop())
     localStream.value = null
-    remoteStream.value = null
     isCallActive.value = false
     isConnected.value = false
+    peerPresent.value = false
+    isStarting.value = false
+    if (shouldLeave) {
+      try {
+        await sendSignal('leave', { sessionId })
+      } catch {
+        // The other side drops the call when the connection closes.
+      }
+    }
   }
 
   function toggleMute () {
     isMuted.value = !isMuted.value
-    localStream.value?.getAudioTracks().forEach(t => { t.enabled = !isMuted.value })
+    localStream.value?.getAudioTracks().forEach((track) => {
+      track.enabled = !isMuted.value
+    })
   }
 
   async function toggleVideo () {
-    isVideoOff.value = !isVideoOff.value
+    if (!video) return
     const stream = localStream.value
     const pc = peerConnection.value
-    if (!stream || !pc) return
+    if (!stream) return
+    isVideoOff.value = !isVideoOff.value
 
     if (isVideoOff.value) {
-      // Stop camera - release hardware
-      stream.getVideoTracks().forEach(t => {
-        t.stop()
-        stream.removeTrack(t)
+      stream.getVideoTracks().forEach((track) => {
+        track.stop()
+        stream.removeTrack(track)
       })
-      const videoSender = pc.getSenders().find(s => s.track?.kind === 'video')
-      if (videoSender) {
-        await videoSender.replaceTrack(null)
+      const sender = pc ? videoSenderOf(pc) : undefined
+      if (sender) await sender.replaceTrack(null)
+      return
+    }
+
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      const track = camera.getVideoTracks()[0]
+      if (!track) throw new Error('No video track from the camera.')
+      stream.addTrack(track)
+      const sender = pc ? videoSenderOf(pc) : undefined
+      if (sender) {
+        await sender.replaceTrack(track)
+      } else if (pc) {
+        pc.addTrack(track, stream)
       }
-    } else {
-      // Turn camera back on - get new stream
-      try {
-        const newStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-        const newVideoTrack = newStream.getVideoTracks()[0]
-        if (newVideoTrack) {
-          stream.addTrack(newVideoTrack)
-          const videoSender = pc.getSenders().find(s => !s.track || s.track.kind === 'video')
-          if (videoSender) {
-            await videoSender.replaceTrack(newVideoTrack)
-          } else {
-            pc.addTrack(newVideoTrack, stream)
-          }
-        }
-        newStream.getTracks().filter(t => t.kind !== 'video').forEach(t => t.stop())
-      } catch (e: any) {
-        isVideoOff.value = true
-        callError.value = e?.message || 'Could not turn camera back on'
-      }
+      camera.getTracks().filter(item => item !== track).forEach(item => item.stop())
+    } catch (error) {
+      isVideoOff.value = true
+      callError.value = errorMessage(error, 'Could not turn the camera back on.')
     }
   }
 
   onUnmounted(() => {
-    endCall()
+    void endCall()
   })
 
   return {
     localStream,
     remoteStream,
     isCallActive,
+    isStarting,
     isConnected,
+    peerPresent,
+    peerLeft,
     isMuted,
     isVideoOff,
     callError,
+    connectionState,
     startCall,
     endCall,
     toggleMute,

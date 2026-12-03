@@ -47,84 +47,30 @@
       />
     </div>
 
-    <!-- Video / Audio room (Jitsi Meet) -->
+    <!-- Video / Audio room -->
     <div
       v-else-if="isVideoOrAudio"
       class="flex-1 flex flex-col min-h-0 bg-black"
     >
-      <!-- Pre-join -->
-      <div
-        v-if="!jitsiContainerVisible"
-        class="flex-1 flex items-center justify-center p-6 sm:p-8"
-      >
-        <div class="w-full max-w-2xl rounded-2xl bg-gray-900/95 flex flex-col items-center py-12 px-8 sm:py-16 sm:px-12 border border-gray-800 shadow-xl">
-          <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-800/80 flex items-center justify-center mb-8">
-            <UIcon
-              :name="consultation?.consultation_type === 'video' ? 'i-lucide-video' : 'i-lucide-phone'"
-              class="w-10 h-10 sm:w-12 sm:h-12 text-gray-400"
+      <div class="flex-1 flex flex-col min-h-0">
+        <ConsultationCall
+          class="min-h-0 flex-1"
+          :consultation-id="id"
+          role="patient"
+          :video="consultation?.consultation_type === 'video'"
+          :peer-name="consultation?.doctor?.name ? `Dr. ${consultation.doctor.name}` : 'the doctor'"
+          @leave="leaveCall"
+        >
+          <template #prejoin>
+            <UAlert
+              icon="i-lucide-volume-2"
+              color="primary"
+              variant="soft"
+              title="Find a quiet place"
+              description="Please be in a quiet place with minimal background noise so you and your doctor can hear each other clearly."
+              class="mb-4 w-full max-w-sm text-left"
             />
-          </div>
-          <div class="text-center mb-8">
-            <p class="text-lg sm:text-xl font-semibold text-gray-100">
-              {{ consultation?.consultation_type === 'video' ? 'Video' : 'Audio' }} consultation
-            </p>
-            <p class="text-sm text-gray-500 mt-1">Room {{ id }}</p>
-          </div>
-          <UAlert
-            icon="i-lucide-volume-2"
-            color="primary"
-            variant="soft"
-            title="Find a quiet place"
-            description="Please be in a quiet place with minimal background noise so you and your doctor can hear each other clearly."
-            class="mb-4 w-full max-w-sm text-left"
-          />
-          <UAlert
-            v-if="jitsiErrorText"
-            color="red"
-            variant="soft"
-            :title="jitsiErrorText"
-            class="mb-4 w-full max-w-sm"
-          />
-          <UButton
-            :icon="consultation?.consultation_type === 'video' ? 'i-lucide-video' : 'i-lucide-phone'"
-            size="lg"
-            class="w-full sm:w-auto min-w-[200px]"
-            :loading="jitsi.isJoining.value"
-            :disabled="jitsi.isJoining.value"
-            @click="joinJitsi"
-          >
-            Join {{ consultation?.consultation_type === 'video' ? 'video' : 'audio' }} call
-          </UButton>
-        </div>
-      </div>
-
-      <!-- In-call: Jitsi container + controls -->
-      <div v-else class="flex-1 flex flex-col min-h-0">
-        <div class="flex-1 min-h-0 relative">
-          <div
-            v-if="jitsi.isJoining.value"
-            class="absolute inset-0 flex items-center justify-center bg-gray-900 z-10"
-          >
-            <div class="text-center">
-              <UIcon name="i-lucide-loader-2" class="w-12 h-12 animate-spin text-primary-500 mx-auto mb-3" />
-              <p class="text-gray-400">Joining call...</p>
-            </div>
-          </div>
-          <div
-            ref="jitsiContainerRef"
-            class="w-full h-full min-h-[240px]"
-          />
-        </div>
-        <div class="shrink-0 p-3 border-t border-gray-800 bg-gray-900/95 flex flex-wrap justify-center gap-2 pb-safe">
-          <UButton
-            color="red"
-            variant="soft"
-            size="md"
-            icon="i-lucide-phone-off"
-            @click="leaveJitsi"
-          >
-            Leave call
-          </UButton>
+          </template>
           <UButton
             color="neutral"
             variant="soft"
@@ -134,7 +80,7 @@
           >
             {{ showCallChat ? 'Hide chat' : 'Open chat' }}
           </UButton>
-        </div>
+        </ConsultationCall>
 
         <!-- Inline chat panel -->
         <div
@@ -416,7 +362,6 @@ const router = useRouter()
 const config = useRuntimeConfig()
 const toast = useToast()
 const tokenCookie = useCookie('auth_token')
-const { user } = useAuth()
 const { resolvePublicFileUrl } = useResolvePublicFileUrl()
 
 function chatAttachmentSrc (url: string | null | undefined) {
@@ -460,58 +405,7 @@ const uploadingImage = ref(false)
 let pollInterval: ReturnType<typeof setInterval> | null = null
 const showCallChat = ref(false)
 
-const jitsi = useJitsiMeeting()
-const jitsiContainerRef = ref<HTMLElement | null>(null)
-const jitsiContainerVisible = ref(false)
-
-function getJitsiRoomName () {
-  return `doctoro-consult-${id}`
-}
-
-function getPatientDisplayName () {
-  return user.value?.name || 'Patient'
-}
-
-const jitsiErrorText = computed(() => {
-  const err = jitsi.error.value
-  if (err == null) return ''
-  if (typeof err === 'string') return err
-  if (err && typeof err === 'object' && 'message' in err) return String((err as Error).message)
-  return 'Could not start meeting'
-})
-
-async function joinJitsi () {
-  jitsiContainerVisible.value = true
-  await nextTick()
-  const parent = jitsiContainerRef.value
-  if (!parent) {
-    jitsiContainerVisible.value = false
-    toast.add({ title: 'Could not start call', description: 'Please try again.', color: 'red' })
-    return
-  }
-  try {
-    await jitsi.startMeeting({
-      roomName: getJitsiRoomName(),
-      displayName: getPatientDisplayName(),
-      parentNode: parent,
-      video: consultation.value?.consultation_type === 'video',
-      isDoctor: false,
-      consultationId: id,
-    })
-  } catch (e: any) {
-    const msg = e?.message ?? (typeof e === 'string' ? e : 'Please allow microphone (and camera for video).')
-    toast.add({
-      title: 'Could not join call',
-      description: String(msg),
-      color: 'red',
-    })
-    jitsiContainerVisible.value = false
-  }
-}
-
-function leaveJitsi () {
-  jitsi.endMeeting()
-  jitsiContainerVisible.value = false
+function leaveCall () {
   router.push(`/consultations/${id}`)
 }
 
