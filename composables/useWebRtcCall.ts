@@ -201,10 +201,46 @@ export function useWebRtcCall (
     }
   }
 
+  function sanitizeSdp (sdp: string): string {
+    const lines = sdp.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+    const mapped = new Map<string, string>()
+    const used = new Set<number>()
+    const maxSsrc = 2147483647
+
+    function remap (raw: string) {
+      const value = Number(raw)
+      if (!Number.isFinite(value) || value <= maxSsrc) {
+        if (Number.isFinite(value)) used.add(value)
+        return raw
+      }
+      const existing = mapped.get(raw)
+      if (existing) return existing
+      let next = (value % 2000000000) + 1000
+      while (used.has(next)) next += 1
+      used.add(next)
+      const safe = String(next)
+      mapped.set(raw, safe)
+      return safe
+    }
+
+    const rewritten = lines.map((line) => {
+      if (line.startsWith('a=ssrc-group:')) {
+        const [head, ...ids] = line.split(' ')
+        return [head, ...ids.map(id => /^\d+$/.test(id) ? remap(id) : id)].join(' ')
+      }
+      if (line.startsWith('a=ssrc:')) {
+        return line.replace(/^a=ssrc:(\d+)/, (_, id: string) => `a=ssrc:${remap(id)}`)
+      }
+      return line
+    })
+
+    return `${rewritten.join('\r\n')}\r\n`
+  }
+
   function sessionDescription (type: RTCSdpType, sdp: string): RTCSessionDescriptionInit {
     return {
       type,
-      sdp: sdp.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')
+      sdp: sanitizeSdp(sdp)
     }
   }
 
@@ -271,10 +307,11 @@ export function useWebRtcCall (
       const pc = createPeerConnection()
       addLocalTracks(pc)
       const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
+      const description = sessionDescription('offer', offer.sdp || '')
+      await pc.setLocalDescription(description)
       await sendSignal('offer', {
-        type: offer.type,
-        sdp: offer.sdp,
+        type: 'offer',
+        sdp: description.sdp,
         sessionId: mySession,
         forSession: peerSession
       })
@@ -347,7 +384,7 @@ export function useWebRtcCall (
     ) {
       await sendSignal('answer', {
         type: 'answer',
-        sdp: pcExisting.localDescription.sdp,
+        sdp: sessionDescription('answer', pcExisting.localDescription.sdp).sdp,
         sessionId: mySession,
         forSession: remoteSessionId
       })
@@ -365,10 +402,11 @@ export function useWebRtcCall (
       await attachAnswerTracks(pc)
       await flushRemoteIce()
       const answer = await pc.createAnswer()
-      await pc.setLocalDescription(answer)
+      const description = sessionDescription('answer', answer.sdp || pc.localDescription?.sdp || '')
+      await pc.setLocalDescription(description)
       await sendSignal('answer', {
         type: 'answer',
-        sdp: answer.sdp || pc.localDescription?.sdp || '',
+        sdp: description.sdp,
         sessionId: mySession,
         forSession: remoteSessionId
       })
