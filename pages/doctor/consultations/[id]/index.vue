@@ -192,10 +192,11 @@
       </div>
     </UCard>
 
-    <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+    <div class="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
     <!-- Clinical notes -->
     <UCard
       v-if="consultation && (consultation.status === 'scheduled' || consultation.status === 'completed')"
+      class="h-full"
       :ui="{ background: 'bg-white dark:bg-gray-900', ring: 'ring-1 ring-gray-200 dark:ring-gray-800' }"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -456,10 +457,9 @@
       </UModal>
     </UCard>
 
-    <div ref="conversationAnchor" class="h-0 scroll-mt-24" aria-hidden="true" />
-
+    <div v-if="consultation" ref="conversationAnchor" class="h-full min-w-0 scroll-mt-24">
     <UCard
-      v-if="consultation"
+      class="h-full"
       :ui="{ background: 'bg-white dark:bg-gray-900', ring: 'ring-1 ring-gray-200 dark:ring-gray-800' }"
     >
       <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
@@ -499,6 +499,7 @@
         No messages yet.
       </div>
     </UCard>
+    </div>
     </div>
 
     <UCard
