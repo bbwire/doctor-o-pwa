@@ -226,11 +226,34 @@ export function useWebRtcCall (
       if (!track) continue
       try {
         await transceiver.sender.replaceTrack(track)
+        const sender = transceiver.sender as RTCRtpSender & { setStreams?: (stream: MediaStream) => void }
+        sender.setStreams?.(stream)
         transceiver.direction = 'sendrecv'
       } catch {
         // Keep the offered media section even if this track cannot be attached.
       }
     }
+  }
+
+  function waitForLocalIce (pc: RTCPeerConnection, timeoutMs = 3000) {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer)
+        pc.removeEventListener('icegatheringstatechange', onChange)
+        resolve()
+      }
+      const onChange = () => {
+        if (pc.iceGatheringState === 'complete') finish()
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      pc.addEventListener('icegatheringstatechange', onChange)
+    })
+  }
+
+  async function gatheredDescription (pc: RTCPeerConnection, type: RTCSdpType) {
+    await waitForLocalIce(pc)
+    return sessionDescription(type, pc.localDescription?.sdp || '')
   }
 
   function sanitizeSdp (sdp: string): string {
@@ -339,8 +362,8 @@ export function useWebRtcCall (
       const pc = createPeerConnection()
       addLocalTracks(pc)
       const offer = await pc.createOffer()
-      const description = sessionDescription('offer', offer.sdp || '')
-      await pc.setLocalDescription(description)
+      await pc.setLocalDescription(sessionDescription('offer', offer.sdp || ''))
+      const description = await gatheredDescription(pc, 'offer')
       await sendSignal('offer', {
         type: 'offer',
         sdp: description.sdp,
@@ -431,8 +454,8 @@ export function useWebRtcCall (
       await attachAnswerTracks(pc)
       await flushRemoteIce()
       const answer = await pc.createAnswer()
-      const description = sessionDescription('answer', answer.sdp || pc.localDescription?.sdp || '')
-      await pc.setLocalDescription(description)
+      await pc.setLocalDescription(sessionDescription('answer', answer.sdp || ''))
+      const description = await gatheredDescription(pc, 'answer')
       await sendSignal('answer', {
         type: 'answer',
         sdp: description.sdp,
