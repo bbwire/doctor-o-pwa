@@ -37,78 +37,84 @@
           </p>
         </div>
 
-        <div v-else class="space-y-4">
+        <div v-else class="space-y-3">
           <UCard
             v-for="consultation in consultations"
             :key="consultation.id"
-            :ui="{ background: 'bg-gray-50 dark:bg-gray-800/60', ring: 'ring-1 ring-gray-200 dark:ring-gray-700' }"
+            :ui="{
+              body: { padding: 'p-3 sm:p-4' },
+              background: 'bg-gray-50 dark:bg-gray-800/60',
+              ring: 'ring-1 ring-gray-200 dark:ring-gray-700'
+            }"
           >
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <p class="text-sm text-gray-500 dark:text-gray-400">
-                  {{ formatDateTime(consultation.scheduled_at) }}
-                </p>
-                <div v-if="consultation.consultation_number" class="mt-2">
-                  <HumanIdBadge :value="consultation.consultation_number" />
+            <div class="grid items-center gap-3 lg:grid-cols-[11.5rem_minmax(0,1fr)_auto] lg:gap-x-6">
+              <div class="flex items-start justify-between gap-3 lg:block">
+                <div>
+                  <p class="text-sm font-medium text-gray-900 dark:text-white">
+                    {{ formatDateTime(consultation.scheduled_at) }}
+                  </p>
+                  <div v-if="consultation.consultation_number" class="mt-1.5">
+                    <HumanIdBadge :value="consultation.consultation_number" />
+                  </div>
                 </div>
-                <p class="font-semibold text-gray-900 dark:text-white mt-1">
-                  Dr.
-                  {{
-                    consultation.doctor?.name
-                      || (consultation.status === 'waiting'
-                        ? (consultation.metadata?.requested_category
-                          ? `Assigned: ${consultation.metadata.requested_category}`
-                          : 'Pending doctor assignment')
-                        : 'Unknown Doctor')
-                  }}
+                <UBadge
+                  class="shrink-0 lg:mt-2"
+                  :color="statusColor(consultation.status)"
+                  variant="soft"
+                >
+                  {{ consultation.status }}
+                </UBadge>
+              </div>
+
+              <div class="min-w-0">
+                <p class="truncate font-semibold text-gray-900 dark:text-white">
+                  {{ doctorLabel(consultation) }}
                 </p>
-                <p class="text-sm text-gray-600 dark:text-gray-300 capitalize">
+                <p class="mt-0.5 flex items-center gap-1.5 text-sm capitalize text-gray-600 dark:text-gray-300">
+                  <UIcon :name="typeIcon(consultation.consultation_type)" class="h-4 w-4 shrink-0" />
                   {{ consultation.consultation_type }} consultation
                 </p>
+                <div class="mt-1.5 flex min-w-0 gap-2 text-sm text-gray-600 dark:text-gray-300">
+                  <span class="shrink-0 font-medium text-gray-500 dark:text-gray-400">Reason</span>
+                  <div
+                    class="line-clamp-2 min-w-0 [&_p]:m-0"
+                    v-html="consultation.reason || 'No reason provided'"
+                  />
+                </div>
               </div>
-              <UBadge :color="statusColor(consultation.status)" variant="soft">
-                {{ consultation.status }}
-              </UBadge>
-            </div>
 
-            <div v-if="consultation.consultation_summary" class="flex justify-end gap-1 mt-2">
-              <UButton
-                size="xs"
-                variant="outline"
-                icon="i-lucide-download"
-                :loading="downloadingSummary[consultation.id]"
-                @click="downloadSummary(consultation)"
-                title="Download clinical summary"
-              >
-                Download clinical summary
-              </UButton>
-            </div>
-
-            <div class="mt-3 text-sm text-gray-600 dark:text-gray-400">
-              <p class="font-medium mb-0.5">Reason:</p>
-              <div
-                class="text-sm text-gray-600 dark:text-gray-300 line-clamp-2 prose prose-sm prose-slate dark:prose-invert max-w-none"
-                v-html="consultation.reason || '<p>No reason provided</p>'"
-              />
-            </div>
-
-            <div class="mt-4 flex gap-2">
-              <UButton
-                v-if="consultation.status === 'scheduled'"
-                size="sm"
-                icon="i-lucide-log-in"
-                @click="openConsentModal(consultation)"
-              >
-                Join
-              </UButton>
-              <UButton
-                :to="`/consultations/${consultation.id}`"
-                size="sm"
-                variant="outline"
-                icon="i-lucide-arrow-right"
-              >
-                View details
-              </UButton>
+              <div class="flex flex-wrap gap-2 lg:w-40 lg:flex-col">
+                <UButton
+                  v-if="consultation.status === 'scheduled'"
+                  size="sm"
+                  class="flex-1 justify-center lg:flex-none"
+                  icon="i-lucide-log-in"
+                  @click="openConsentModal(consultation)"
+                >
+                  Join
+                </UButton>
+                <UButton
+                  :to="`/consultations/${consultation.id}`"
+                  size="sm"
+                  class="flex-1 justify-center lg:flex-none"
+                  variant="outline"
+                  icon="i-lucide-arrow-right"
+                >
+                  Details
+                </UButton>
+                <UButton
+                  v-if="consultation.consultation_summary"
+                  size="sm"
+                  class="flex-1 justify-center lg:flex-none"
+                  variant="outline"
+                  icon="i-lucide-download"
+                  :loading="downloadingSummary[consultation.id]"
+                  title="Download clinical summary"
+                  @click="downloadSummary(consultation)"
+                >
+                  Summary
+                </UButton>
+              </div>
             </div>
           </UCard>
         </div>
@@ -240,6 +246,22 @@ const statusColor = (status: ConsultationItem['status']) => {
   if (status === 'waiting') return 'amber'
   if (status === 'completed') return 'green'
   return 'gray'
+}
+
+function doctorLabel (consultation: ConsultationItem) {
+  if (consultation.doctor?.name) return `Dr. ${consultation.doctor.name}`
+  if (consultation.status === 'waiting') {
+    return consultation.metadata?.requested_category
+      ? `Assigned: ${consultation.metadata.requested_category}`
+      : 'Pending doctor assignment'
+  }
+  return 'Unknown doctor'
+}
+
+function typeIcon (type: ConsultationItem['consultation_type']) {
+  if (type === 'video') return 'i-lucide-video'
+  if (type === 'audio') return 'i-lucide-phone'
+  return 'i-lucide-message-square'
 }
 
 function openConsentModal (consultation: ConsultationItem) {

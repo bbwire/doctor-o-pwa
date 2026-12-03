@@ -56,6 +56,7 @@
       <div class="relative min-h-0 flex-1">
         <VideoDisplay
           v-if="video"
+          :key="remoteVideoKey"
           :stream="remoteVideoStream"
           muted
           class="absolute inset-0"
@@ -288,6 +289,9 @@ const remoteVideoStream = computed(() => {
   const tracks = stream.getVideoTracks()
   return tracks.length ? new MediaStream(tracks) : null
 })
+const remoteVideoKey = computed(() => (
+  remoteStream.value?.getVideoTracks().map(track => track.id).join(',') || 'remote-video'
+))
 
 const statusText = computed(() => {
   if (peerLeft.value) return `${props.peerName} left the call`

@@ -65,6 +65,11 @@ export function useWebRtcCall (
   let lastIceRestartAt = 0
   let lastOfferAttemptAt = 0
   let offerSentAt = 0
+  let currentOfferId = ''
+  let lastLocalAnswerSdp = ''
+  let generation = 0
+  let videoRetries = 0
+  let videoRetryTimer: ReturnType<typeof setTimeout> | null = null
   let iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS
 
   const processedSignalIds = new Set<number>()
@@ -136,6 +141,10 @@ export function useWebRtcCall (
     remoteMediaReady.value = video
       ? tracks.some(track => track.kind === 'video' && live(track))
       : tracks.some(live)
+    if (remoteMediaReady.value) {
+      clearVideoRetry()
+      videoRetries = 0
+    }
   }
 
   function publishRemoteTrack (track: MediaStreamTrack) {
@@ -158,10 +167,33 @@ export function useWebRtcCall (
     refreshRemoteReady()
   }
 
+  function clearVideoRetry () {
+    if (!videoRetryTimer) return
+    clearTimeout(videoRetryTimer)
+    videoRetryTimer = null
+  }
+
   function closePeer () {
+    clearVideoRetry()
     const pc = peerConnection.value
     peerConnection.value = null
-    pc?.close()
+    if (pc) {
+      try {
+        pc.getTransceivers().forEach((transceiver) => {
+          try { transceiver.stop() } catch { /* already stopped */ }
+        })
+      } catch { /* a closed connection has no transceivers */ }
+      pc.ontrack = null
+      pc.onicecandidate = null
+      pc.onconnectionstatechange = null
+      pc.close()
+    }
+    remoteStream.value?.getTracks().forEach((track) => {
+      track.onunmute = null
+      track.onmute = null
+      track.onended = null
+      track.stop()
+    })
     remoteStream.value = null
     remoteMediaReady.value = false
     pendingRemoteIce.length = 0
@@ -169,8 +201,22 @@ export function useWebRtcCall (
     localIceOpen = false
     appliedOfferSdp = ''
     answeredOfferSdp = ''
+    lastLocalAnswerSdp = ''
     connectionState.value = 'new'
     isConnected.value = false
+  }
+
+  function scheduleVideoRetry () {
+    if (!video || role !== 'doctor' || videoRetryTimer || videoRetries >= 2) return
+    videoRetryTimer = setTimeout(() => {
+      videoRetryTimer = null
+      if (ended || remoteMediaReady.value || !remoteSessionId) return
+      if (videoRetries >= 2) return
+      videoRetries += 1
+      lastOfferAttemptAt = Date.now()
+      offeredForSession = null
+      void enqueue(() => offerTo(remoteSessionId)).catch(() => {})
+    }, 8000)
   }
 
   function videoSenderOf (pc: RTCPeerConnection) {
@@ -256,6 +302,7 @@ export function useWebRtcCall (
       const track = tracks.find(item => item.kind === kind)
       if (!track) continue
       try {
+        transceiver.direction = 'sendrecv'
         await transceiver.sender.replaceTrack(track)
         const sender = transceiver.sender as RTCRtpSender & { setStreams?: (stream: MediaStream) => void }
         sender.setStreams?.(stream)
@@ -264,6 +311,33 @@ export function useWebRtcCall (
         // Keep the offered media section even if this track cannot be attached.
       }
     }
+    if (video) {
+      const sending = pc.getSenders().some(sender => sender.track?.kind === 'video' && sender.track.readyState === 'live')
+      if (!sending) throw new Error('Camera was not added to the call.')
+    }
+  }
+
+  async function ensureLiveLocalVideo () {
+    if (!video) return
+    const stream = localStream.value
+    if (!stream) return
+    const existing = stream.getVideoTracks()[0]
+    if (existing && existing.readyState === 'live') return
+    const camera = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: 'user' }
+    })
+    const fresh = camera.getVideoTracks()[0]
+    if (!fresh) {
+      camera.getTracks().forEach(track => track.stop())
+      throw new Error('No video track from the camera.')
+    }
+    stream.getVideoTracks().forEach((track) => {
+      stream.removeTrack(track)
+      track.stop()
+    })
+    stream.addTrack(fresh)
+    camera.getTracks().filter(track => track !== fresh).forEach(track => track.stop())
   }
 
   function waitForLocalIce (pc: RTCPeerConnection, timeoutMs = 3000) {
@@ -282,9 +356,66 @@ export function useWebRtcCall (
     })
   }
 
-  async function gatheredDescription (pc: RTCPeerConnection, type: RTCSdpType) {
+  function sdpSections (sdp: string) {
+    const lines = sdp.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+    const sections: string[][] = []
+    let current: string[] = []
+    for (const line of lines) {
+      if (line.startsWith('m=') && current.length) {
+        sections.push(current)
+        current = []
+      }
+      current.push(line)
+    }
+    if (current.length) sections.push(current)
+    return sections
+  }
+
+  function mergeGatheredIce (baseSdp: string, gatheredSdp: string) {
+    const base = sdpSections(baseSdp)
+    const gathered = sdpSections(gatheredSdp)
+    if (!base.length || base.length !== gathered.length) {
+      return baseSdp.endsWith('\r\n') ? baseSdp : `${baseSdp.replace(/\n$/, '')}\r\n`
+    }
+    const merged = base.map((section, index) => {
+      const extras = (gathered[index] || []).filter(line =>
+        line.startsWith('a=candidate:') || line === 'a=end-of-candidates'
+      )
+      const withoutEnd = section.filter(line => line !== 'a=end-of-candidates')
+      const have = new Set(withoutEnd)
+      const add = extras.filter(line => line.startsWith('a=candidate:') && !have.has(line))
+      const end = extras.includes('a=end-of-candidates') || section.includes('a=end-of-candidates')
+      return end ? [...withoutEnd, ...add, 'a=end-of-candidates'] : [...withoutEnd, ...add]
+    })
+    return `${merged.flat().join('\r\n')}\r\n`
+  }
+
+  function answerSendsVideo (sdp: string) {
+    const lines = sdp.replace(/\r\n/g, '\n').split('\n')
+    let inVideo = false
+    let direction = 'sendrecv'
+    let port = ''
+    for (const line of lines) {
+      if (line.startsWith('m=')) {
+        if (inVideo) break
+        inVideo = line.startsWith('m=video ')
+        if (inVideo) port = line.split(' ')[1] || ''
+        continue
+      }
+      if (!inVideo) continue
+      if (line === 'a=sendrecv' || line === 'a=sendonly' || line === 'a=recvonly' || line === 'a=inactive') {
+        direction = line.slice(2)
+      }
+    }
+    if (!inVideo || port === '0') return false
+    return direction === 'sendrecv' || direction === 'sendonly'
+  }
+
+  async function publishLocalDescription (pc: RTCPeerConnection, type: RTCSdpType, sdp: string) {
+    const description = sessionDescription(type, sdp)
+    await pc.setLocalDescription(description)
     await waitForLocalIce(pc)
-    return sessionDescription(type, pc.localDescription?.sdp || '')
+    return mergeGatheredIce(description.sdp || '', pc.localDescription?.sdp || '')
   }
 
   function sanitizeSdp (sdp: string): string {
@@ -413,6 +544,7 @@ export function useWebRtcCall (
         }
       } else if (pc.connectionState === 'connected') {
         callError.value = null
+        scheduleVideoRetry()
       }
     }
 
@@ -431,18 +563,22 @@ export function useWebRtcCall (
       addLocalTracks(pc)
       preferVp8(pc)
       const offer = await pc.createOffer()
-      await pc.setLocalDescription(sessionDescription('offer', offer.sdp || ''))
-      const description = await gatheredDescription(pc, 'offer')
+      currentOfferId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `o-${Date.now()}-${Math.random().toString(16).slice(2)}`
+      const sdp = await publishLocalDescription(pc, 'offer', offer.sdp || '')
       await sendSignal('offer', {
         type: 'offer',
-        sdp: description.sdp,
+        sdp,
         sessionId: mySession,
-        forSession: peerSession
+        forSession: peerSession,
+        offerId: currentOfferId
       })
       offerSentAt = Date.now()
       await flushLocalIce()
     } catch (error) {
       offeredForSession = null
+      currentOfferId = ''
       closePeer()
       throw error
     }
@@ -482,6 +618,7 @@ export function useWebRtcCall (
     peerPresent.value = false
     remoteSessionId = ''
     offeredForSession = null
+    currentOfferId = ''
     closePeer()
   }
 
@@ -497,17 +634,19 @@ export function useWebRtcCall (
 
     if (sdp === answeredOfferSdp) return
 
+    const offerId = String(payload.offerId || '')
     const pcExisting = peerConnection.value
     if (
       sdp === appliedOfferSdp
+      && lastLocalAnswerSdp
       && pcExisting?.localDescription?.type === 'answer'
-      && pcExisting.localDescription.sdp
     ) {
       await sendSignal('answer', {
         type: 'answer',
-        sdp: sessionDescription('answer', pcExisting.localDescription.sdp).sdp,
+        sdp: lastLocalAnswerSdp,
         sessionId: mySession,
-        forSession: remoteSessionId
+        forSession: remoteSessionId,
+        offerId
       })
       answeredOfferSdp = sdp
       return
@@ -518,19 +657,24 @@ export function useWebRtcCall (
 
     const pc = peerConnection.value ?? createPeerConnection()
     try {
+      await ensureLiveLocalVideo()
       await pc.setRemoteDescription(sessionDescription('offer', sdp))
       appliedOfferSdp = sdp
       await attachAnswerTracks(pc)
       preferVp8(pc)
       await flushRemoteIce()
       const answer = await pc.createAnswer()
-      await pc.setLocalDescription(sessionDescription('answer', answer.sdp || ''))
-      const description = await gatheredDescription(pc, 'answer')
+      const answerSdp = await publishLocalDescription(pc, 'answer', answer.sdp || '')
+      if (video && !answerSendsVideo(answerSdp)) {
+        throw new Error('Camera was not added to the call.')
+      }
+      lastLocalAnswerSdp = answerSdp
       await sendSignal('answer', {
         type: 'answer',
-        sdp: description.sdp,
+        sdp: answerSdp,
         sessionId: mySession,
-        forSession: remoteSessionId
+        forSession: remoteSessionId,
+        offerId
       })
       answeredOfferSdp = sdp
       callError.value = null
@@ -538,19 +682,42 @@ export function useWebRtcCall (
     } catch (error) {
       appliedOfferSdp = ''
       answeredOfferSdp = ''
+      lastLocalAnswerSdp = ''
       closePeer()
       throw error
     }
+  }
+
+  async function recoverOffer () {
+    const now = Date.now()
+    if (!remoteSessionId || videoRetries >= 2 || now - lastOfferAttemptAt < 4000) return
+    videoRetries += 1
+    lastOfferAttemptAt = now
+    offeredForSession = null
+    await offerTo(remoteSessionId)
   }
 
   async function handleAnswer (payload: Record<string, any>) {
     if (role !== 'doctor' || !mySession) return
     if (payload.forSession !== mySession) return
     if (remoteSessionId && payload.sessionId && payload.sessionId !== remoteSessionId) return
+    const offerId = String(payload.offerId || '')
+    if (currentOfferId && offerId && offerId !== currentOfferId) return
     const pc = peerConnection.value
     if (!pc || pc.signalingState !== 'have-local-offer') return
-    await pc.setRemoteDescription(sessionDescription('answer', String(payload.sdp || '')))
-    await flushRemoteIce()
+    const answerSdp = sessionDescription('answer', String(payload.sdp || '')).sdp || ''
+    if (video && !answerSendsVideo(answerSdp)) {
+      await recoverOffer()
+      return
+    }
+    try {
+      await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+      await flushRemoteIce()
+      scheduleVideoRetry()
+    } catch {
+      callError.value = 'Reconnecting…'
+      await recoverOffer()
+    }
   }
 
   async function handleIce (payload: Record<string, any>) {
@@ -594,7 +761,13 @@ export function useWebRtcCall (
   }
 
   async function processSignals (signals: CallSignal[]) {
+    const newestSetupId = signals.reduce((max, signal) => (
+      signal.type === 'ready' || signal.type === 'offer' || signal.type === 'answer'
+        ? Math.max(max, signal.id)
+        : max
+    ), 0)
     for (const signal of signals) {
+      if (signal.type === 'leave' && newestSetupId > signal.id) continue
       if (processedSignalIds.has(signal.id) && !shouldRevisit(signal)) continue
       try {
         await handleSignal(signal)
@@ -631,11 +804,14 @@ export function useWebRtcCall (
 
   async function startCall () {
     if (isStarting.value || isCallActive.value) return
+    const gen = ++generation
     isStarting.value = true
     ended = false
     callError.value = null
     peerLeft.value = false
     peerPresent.value = false
+    videoRetries = 0
+    currentOfferId = ''
     try {
       await getLocalStream()
       mySession = (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -643,8 +819,19 @@ export function useWebRtcCall (
         : `s-${Date.now()}-${Math.random().toString(16).slice(2)}`
       iceServers = withRelay(await getIceServers().catch(() => DEFAULT_ICE_SERVERS))
       if (!iceServers.length) iceServers = DEFAULT_ICE_SERVERS
+      if (gen !== generation || ended) return
       isCallActive.value = true
       await sendSignal('ready', { sessionId: mySession })
+      if (ended) {
+        try {
+          await sendSignal('leave', { sessionId: mySession })
+        } catch {
+          // The newer call replaces this one.
+        }
+        isCallActive.value = false
+        return
+      }
+      if (gen !== generation) return
       readySent = true
       await pollSignals()
       pollTimer = setInterval(() => { void pollSignals() }, 700)
@@ -662,6 +849,7 @@ export function useWebRtcCall (
   async function endCall () {
     if (ended) return
     ended = true
+    const generationAtEnd = generation
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null
@@ -672,6 +860,7 @@ export function useWebRtcCall (
     mySession = ''
     remoteSessionId = ''
     offeredForSession = null
+    currentOfferId = ''
     lastProcessedId = 0
     processedSignalIds.clear()
     signalFailures.clear()
@@ -682,7 +871,7 @@ export function useWebRtcCall (
     isConnected.value = false
     peerPresent.value = false
     isStarting.value = false
-    if (shouldLeave) {
+    if (shouldLeave && generationAtEnd === generation) {
       try {
         await sendSignal('leave', { sessionId })
       } catch {

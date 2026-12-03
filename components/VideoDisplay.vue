@@ -29,6 +29,7 @@ function attach (el: HTMLVideoElement | null, stream: MediaStream | null) {
   el.setAttribute('webkit-playsinline', '')
   if (el.srcObject && el.srcObject !== stream) {
     (el.srcObject as MediaStream).onaddtrack = null
+    el.srcObject = null
   }
   el.srcObject = stream
   if (stream) {
