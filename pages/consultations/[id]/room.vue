@@ -1,7 +1,7 @@
 <template>
-  <div class="h-dvh h-screen flex flex-col overflow-hidden bg-gray-950 text-gray-100">
+  <div class="h-dvh h-screen flex flex-col overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
     <!-- Minimal room header - fixed at top -->
-    <header class="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-2 bg-gray-900/95 border-b border-gray-800 safe-area-top">
+    <header class="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-2 bg-white/95 border-b border-gray-200 safe-area-top dark:bg-gray-900/95 dark:border-gray-800">
       <UButton
         variant="ghost"
         size="sm"
@@ -15,8 +15,8 @@
           v-if="consultation.consultation_number"
           :value="consultation.consultation_number"
         />
-        <span class="hidden h-4 w-px shrink-0 bg-gray-700 sm:block" aria-hidden="true" />
-        <span class="max-w-[40vw] truncate text-sm font-medium text-gray-300 sm:max-w-none">
+        <span class="hidden h-4 w-px shrink-0 bg-gray-300 sm:block dark:bg-gray-700" aria-hidden="true" />
+        <span class="max-w-[40vw] truncate text-sm font-medium text-gray-800 sm:max-w-none dark:text-gray-200">
           Dr. {{ consultation.doctor?.name || `Doctor #${consultation.doctor_id}` }}
         </span>
         <UBadge color="primary" variant="soft" size="xs" class="capitalize shrink-0">
@@ -33,7 +33,7 @@
     <div v-if="loading" class="flex-1 flex items-center justify-center min-h-0">
       <div class="text-center">
         <UIcon name="i-lucide-loader-2" class="w-12 h-12 animate-spin mx-auto text-primary-500 mb-3" />
-        <p class="text-gray-400">Joining consultation room...</p>
+        <p class="text-gray-500 dark:text-gray-400">Joining consultation room...</p>
       </div>
     </div>
 
@@ -50,7 +50,7 @@
     <!-- Video / Audio room -->
     <div
       v-else-if="isVideoOrAudio"
-      class="flex-1 flex flex-col min-h-0 bg-black"
+      class="flex-1 flex flex-col min-h-0 bg-gray-50 dark:bg-black"
     >
       <div class="flex-1 flex flex-col min-h-0">
         <ConsultationCall
@@ -85,7 +85,7 @@
         <!-- Inline chat panel -->
         <div
           v-if="showCallChat"
-          class="shrink-0 border-t border-gray-800 bg-gray-900/80"
+          class="shrink-0 border-t border-gray-200 bg-white/90 dark:border-gray-800 dark:bg-gray-900/80"
         >
           <div
             ref="messagesContainer"
@@ -106,12 +106,12 @@
                   ? 'bg-primary-600 text-white rounded-br-md'
                   : msg.sender === 'reception'
                     ? 'bg-teal-900 text-teal-50 rounded-bl-md'
-                    : 'bg-gray-800 text-gray-300 rounded-bl-md'"
+                    : 'bg-gray-100 text-gray-800 rounded-bl-md dark:bg-gray-800 dark:text-gray-200'"
               >
                 <p
                   v-if="msg.sender !== 'patient'"
                   class="mb-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                  :class="msg.sender === 'reception' ? 'text-teal-200' : 'text-gray-400'"
+                  :class="msg.sender === 'reception' ? 'text-teal-200' : 'text-gray-500 dark:text-gray-400'"
                 >
                   {{ chatSenderLabel(msg.sender) }}
                 </p>
@@ -142,7 +142,7 @@
           </div>
           <form
             ref="chatFormRef"
-            class="border-t border-gray-800 bg-gray-900/95 px-3 py-2 flex items-center gap-2"
+            class="border-t border-gray-200 bg-white px-3 py-2 flex items-center gap-2 dark:border-gray-800 dark:bg-gray-900/95"
             @submit.prevent="sendMessage"
           >
             <div class="flex items-center gap-1 shrink-0">
@@ -171,7 +171,7 @@
                 v-model="newMessage"
                 placeholder="Type a message..."
                 rows="1"
-                class="w-full min-h-[36px] max-h-24 py-2 px-3 rounded-2xl bg-gray-800 border border-gray-700 text-xs sm:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-500"
+                class="w-full min-h-[36px] max-h-24 py-2 px-3 rounded-2xl bg-white border border-gray-300 text-xs text-gray-900 sm:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100 dark:placeholder:text-gray-500"
                 @keydown.enter.exact.prevent="sendMessage"
                 @focus="scrollInputIntoView"
                 @blur="stopTypingIndicator"
@@ -204,7 +204,7 @@
       v-else-if="consultation?.consultation_type === 'text'"
       class="flex-1 flex flex-col min-h-0 overflow-hidden"
     >
-      <div class="flex-1 flex flex-col min-h-0 overflow-hidden bg-gray-900/50">
+      <div class="flex-1 flex flex-col min-h-0 overflow-hidden bg-white dark:bg-gray-900/50">
         <!-- Messages - scrollable only, pb for fixed input -->
         <div
           ref="messagesContainer"
@@ -225,12 +225,12 @@
                 ? 'bg-primary-600 text-white rounded-br-md'
                 : msg.sender === 'reception'
                   ? 'bg-teal-900 text-teal-50 rounded-bl-md'
-                  : 'bg-gray-800 text-gray-300 rounded-bl-md'"
+                  : 'bg-gray-100 text-gray-800 rounded-bl-md dark:bg-gray-800 dark:text-gray-200'"
             >
               <p
                 v-if="msg.sender !== 'patient'"
                 class="mb-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                :class="msg.sender === 'reception' ? 'text-teal-200' : 'text-gray-400'"
+                :class="msg.sender === 'reception' ? 'text-teal-700 dark:text-teal-200' : 'text-gray-500 dark:text-gray-400'"
               >
                 {{ chatSenderLabel(msg.sender) }}
               </p>
@@ -264,7 +264,7 @@
         <!-- Input bar - fixed at bottom, adjusts for keyboard on mobile -->
         <form
           ref="chatFormRef"
-          class="fixed left-0 right-0 z-50 flex flex-col border-t border-gray-800 bg-gray-900/95 safe-area-bottom transition-[bottom] duration-150"
+          class="fixed left-0 right-0 z-50 flex flex-col border-t border-gray-200 bg-white safe-area-bottom transition-[bottom] duration-150 dark:border-gray-800 dark:bg-gray-900/95"
           :style="chatFormStyle"
           @submit.prevent="sendMessage"
         >
@@ -326,7 +326,7 @@
                 v-model="newMessage"
                 placeholder="Type your message..."
                 rows="1"
-                class="w-full min-h-[44px] max-h-28 py-3 px-4 rounded-2xl bg-gray-800 border border-gray-700 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-500"
+                class="w-full min-h-[44px] max-h-28 py-3 px-4 rounded-2xl bg-white border border-gray-300 text-sm text-gray-900 resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100 dark:placeholder:text-gray-500"
                 @keydown.enter.exact.prevent="sendMessage"
                 @focus="scrollInputIntoView"
                 @blur="stopTypingIndicator"

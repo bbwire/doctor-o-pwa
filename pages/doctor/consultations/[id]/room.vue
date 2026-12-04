@@ -1,7 +1,7 @@
 <template>
-  <div class="h-dvh h-screen flex flex-col overflow-hidden bg-gray-950 text-gray-100">
+  <div class="h-dvh h-screen flex flex-col overflow-hidden bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
     <!-- Minimal room header - fixed at top -->
-    <header class="sticky top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-2 bg-gray-900/95 border-b border-gray-800 safe-area-top">
+    <header class="sticky top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-2 bg-white/95 border-b border-gray-200 safe-area-top dark:bg-gray-900/95 dark:border-gray-800">
       <UButton
         variant="ghost"
         size="sm"
@@ -19,17 +19,17 @@
             size="lg"
             :patient-number="consultation.patient.patient_number"
           />
-          <span v-else class="rounded-md border border-gray-700 bg-gray-800/80 px-2 py-0.5 font-mono text-sm font-bold text-gray-400">
+          <span v-else class="rounded-md border border-gray-300 bg-gray-100 px-2 py-0.5 font-mono text-sm font-bold text-gray-500 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-400">
             —
           </span>
         </div>
-        <span class="hidden h-4 w-px shrink-0 bg-gray-700 sm:block" aria-hidden="true" />
+        <span class="hidden h-4 w-px shrink-0 bg-gray-300 sm:block dark:bg-gray-700" aria-hidden="true" />
         <div v-if="consultation.consultation_number" class="flex items-center gap-1.5 shrink-0">
           <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-500">CN</span>
           <HumanIdBadge :value="consultation.consultation_number" />
         </div>
-        <span class="hidden h-4 w-px shrink-0 bg-gray-700 sm:block" aria-hidden="true" />
-        <span class="max-w-[min(50vw,14rem)] truncate text-center text-sm font-medium text-gray-200 sm:max-w-none sm:text-left">
+        <span class="hidden h-4 w-px shrink-0 bg-gray-300 sm:block dark:bg-gray-700" aria-hidden="true" />
+        <span class="max-w-[min(50vw,14rem)] truncate text-center text-sm font-medium text-gray-800 sm:max-w-none sm:text-left dark:text-gray-200">
           {{ consultation.patient?.name || `Patient #${consultation.patient_id}` }}
         </span>
         <UBadge color="primary" variant="soft" size="xs" class="capitalize shrink-0">
@@ -45,7 +45,7 @@
     <div v-if="loading" class="flex-1 flex items-center justify-center min-h-0">
       <div class="text-center">
         <UIcon name="i-lucide-loader-2" class="w-12 h-12 animate-spin mx-auto text-primary-500 mb-3" />
-        <p class="text-gray-400">Joining consultation room...</p>
+        <p class="text-gray-500 dark:text-gray-400">Joining consultation room...</p>
       </div>
     </div>
 
@@ -62,7 +62,7 @@
     <!-- Video / Audio room -->
     <div
       v-else-if="isVideoOrAudio"
-      class="flex-1 flex flex-col min-h-0 bg-black"
+      class="flex-1 flex flex-col min-h-0 bg-gray-50 dark:bg-black"
     >
       <div
         class="flex-1 flex flex-col min-h-0 relative transition-[padding] duration-200"
@@ -101,10 +101,10 @@
         <!-- Clinical notes slide-out panel -->
         <div
           v-if="showClinicalNotes"
-          class="absolute inset-y-0 right-0 z-20 w-full max-w-md bg-gray-900 border-l border-gray-800 shadow-xl flex flex-col min-h-0"
+          class="absolute inset-y-0 right-0 z-20 w-full max-w-md bg-white border-l border-gray-200 shadow-xl flex flex-col min-h-0 dark:bg-gray-900 dark:border-gray-800"
         >
-          <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-gray-800">
-            <span class="text-sm font-medium text-gray-200">Clinical notes</span>
+          <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-800">
+            <span class="text-sm font-medium text-gray-800 dark:text-gray-200">Clinical notes</span>
             <UButton variant="ghost" size="xs" icon="i-lucide-x" @click="showClinicalNotes = false" />
           </div>
           <ClinicalNotesForm
@@ -121,7 +121,7 @@
         <!-- Inline chat: on small screens use a bottom sheet so it is not clipped by overflow-hidden -->
         <div
           v-if="showCallChat"
-          class="flex min-h-0 flex-col border-t border-gray-800 bg-gray-900/80
+          class="flex min-h-0 flex-col border-t border-gray-200 bg-white/95 dark:border-gray-800 dark:bg-gray-900/80
             max-md:fixed max-md:left-0 max-md:right-0 max-md:z-40 max-md:rounded-t-2xl max-md:border-x max-md:shadow-2xl
             max-md:bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] max-md:max-h-[min(52vh,380px)]
             md:relative md:shrink-0 md:max-h-none md:rounded-none md:border-x-0 md:shadow-none"
@@ -145,7 +145,7 @@
                   ? 'bg-primary-600 text-white rounded-br-md'
                   : msg.sender === 'reception'
                     ? 'bg-teal-900 text-teal-50 rounded-bl-md'
-                    : 'bg-gray-800 text-gray-300 rounded-bl-md'"
+                    : 'bg-gray-100 text-gray-800 rounded-bl-md dark:bg-gray-800 dark:text-gray-200'"
               >
                 <p
                   v-if="msg.sender === 'reception'"
@@ -180,7 +180,7 @@
           </div>
           <form
             ref="chatFormRef"
-            class="border-t border-gray-800 bg-gray-900/95 px-3 py-2 flex items-center gap-2"
+            class="border-t border-gray-200 bg-white px-3 py-2 flex items-center gap-2 dark:border-gray-800 dark:bg-gray-900/95"
             @submit.prevent="sendMessage"
           >
             <div class="flex items-center gap-1 shrink-0">
@@ -209,7 +209,7 @@
                 v-model="newMessage"
                 placeholder="Type a message..."
                 rows="1"
-                class="w-full min-h-[36px] max-h-24 py-2 px-3 rounded-2xl bg-gray-800 border border-gray-700 text-xs sm:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-500"
+                class="w-full min-h-[36px] max-h-24 py-2 px-3 rounded-2xl bg-white border border-gray-300 text-xs text-gray-900 sm:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100 dark:placeholder:text-gray-500"
                 @keydown.enter.exact.prevent="sendMessage"
                 @focus="scrollInputIntoView"
                 @blur="stopTypingIndicator"
@@ -256,10 +256,10 @@
       </div>
       <div
         v-if="showClinicalNotes"
-        class="absolute top-0 bottom-24 right-0 z-[60] w-full max-w-md bg-gray-900 border-l border-gray-800 shadow-xl flex flex-col min-h-0 md:bottom-0"
+        class="absolute top-0 bottom-24 right-0 z-[60] w-full max-w-md bg-white border-l border-gray-200 shadow-xl flex flex-col min-h-0 md:bottom-0 dark:bg-gray-900 dark:border-gray-800"
       >
-        <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-gray-800">
-          <span class="text-sm font-medium text-gray-200">Clinical notes</span>
+        <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-800">
+          <span class="text-sm font-medium text-gray-800 dark:text-gray-200">Clinical notes</span>
           <UButton variant="ghost" size="xs" icon="i-lucide-x" @click="showClinicalNotes = false" />
         </div>
         <ClinicalNotesForm
@@ -273,7 +273,7 @@
           @done="showClinicalNotes = false"
         />
       </div>
-      <div class="flex-1 flex flex-col min-h-0 bg-gray-900/50 overflow-hidden">
+      <div class="flex-1 flex flex-col min-h-0 bg-white overflow-hidden dark:bg-gray-900/50">
         <div
           ref="messagesContainer"
           class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 pb-4 md:pb-32 space-y-4"
@@ -293,7 +293,7 @@
                 ? 'bg-primary-600 text-white rounded-br-md'
                 : msg.sender === 'reception'
                   ? 'bg-teal-900 text-teal-50 rounded-bl-md'
-                  : 'bg-gray-800 text-gray-300 rounded-bl-md'"
+                  : 'bg-gray-100 text-gray-800 rounded-bl-md dark:bg-gray-800 dark:text-gray-200'"
             >
               <p
                 v-if="msg.sender === 'reception'"
@@ -329,7 +329,7 @@
         </div>
         <form
           ref="chatFormRef"
-          class="shrink-0 z-50 flex flex-col border-t border-gray-800 bg-gray-900/95 safe-area-bottom md:fixed md:left-0 md:right-0 md:bottom-0 md:transition-[bottom] md:duration-150"
+          class="shrink-0 z-50 flex flex-col border-t border-gray-200 bg-white safe-area-bottom md:fixed md:left-0 md:right-0 md:bottom-0 md:transition-[bottom] md:duration-150 dark:border-gray-800 dark:bg-gray-900/95"
           :style="chatFormStyle"
           :class="showClinicalNotes ? 'md:right-[28rem] md:w-[calc(100%-28rem)]' : ''"
           @submit.prevent="sendMessage"
@@ -392,7 +392,7 @@
                 v-model="newMessage"
                 placeholder="Type your message..."
                 rows="1"
-                class="w-full min-h-[44px] max-h-28 py-3 px-4 rounded-2xl bg-gray-800 border border-gray-700 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-500"
+                class="w-full min-h-[44px] max-h-28 py-3 px-4 rounded-2xl bg-white border border-gray-300 text-sm text-gray-900 resize-none focus:outline-none focus:ring-2 focus:ring-primary-500/50 placeholder:text-gray-400 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100 dark:placeholder:text-gray-500"
                 @keydown.enter.exact.prevent="sendMessage"
                 @focus="scrollInputIntoView"
                 @blur="stopTypingIndicator"

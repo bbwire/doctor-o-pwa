@@ -1,5 +1,8 @@
 <template>
-  <div class="relative flex h-full min-h-0 w-full flex-1 flex-col bg-black">
+  <div
+    class="relative flex h-full min-h-0 w-full flex-1 flex-col"
+    :class="isCallActive ? 'bg-black' : 'bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100'"
+  >
     <audio
       ref="remoteAudioRef"
       autoplay
@@ -10,24 +13,24 @@
       v-if="!isCallActive"
       class="flex flex-1 items-center justify-center p-6 sm:p-8"
     >
-      <div class="flex w-full max-w-2xl flex-col items-center rounded-2xl border border-gray-800 bg-gray-900/95 px-8 py-12 shadow-xl sm:px-12 sm:py-16">
-        <div class="mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-gray-800/80 sm:h-24 sm:w-24">
+      <div class="flex w-full max-w-2xl flex-col items-center rounded-2xl border border-gray-200 bg-white px-8 py-12 shadow-xl dark:border-gray-800 dark:bg-gray-900/95 sm:px-12 sm:py-16">
+        <div class="mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-gray-100 sm:h-24 sm:w-24 dark:bg-gray-800/80">
           <UIcon
             :name="video ? 'i-lucide-video' : 'i-lucide-phone'"
-            class="h-10 w-10 text-gray-400 sm:h-12 sm:w-12"
+            class="h-10 w-10 text-gray-500 sm:h-12 sm:w-12 dark:text-gray-400"
           />
         </div>
         <div class="mb-8 space-y-2 text-center">
-          <p class="text-lg font-semibold text-gray-100 sm:text-xl">
+          <p class="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-100">
             {{ video ? 'Video' : 'Audio' }} consultation
           </p>
           <p v-if="subtitle" class="text-xs font-semibold uppercase tracking-wide text-gray-500">
             {{ subtitleLabel }}
           </p>
-          <p v-if="subtitle" class="font-mono text-base font-bold text-primary-400 sm:text-lg">
+          <p v-if="subtitle" class="font-mono text-base font-bold text-primary-600 sm:text-lg dark:text-primary-400">
             {{ subtitle }}
           </p>
-          <p class="text-sm text-gray-500">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
             With {{ peerName }} · Room {{ consultationId }}
           </p>
         </div>
@@ -111,7 +114,7 @@
         </div>
       </div>
 
-      <div class="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-gray-800 bg-gray-900/95 p-3 pb-safe">
+      <div class="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-gray-200 bg-white p-3 pb-safe dark:border-gray-800 dark:bg-gray-900/95">
         <UButton
           :icon="isMuted ? 'i-lucide-mic-off' : 'i-lucide-mic'"
           :color="isMuted ? 'red' : 'neutral'"
