@@ -613,6 +613,9 @@ export function useWebRtcCall (
 
   function handleLeave (payload: Record<string, any>) {
     const sessionId = String(payload.sessionId || '')
+    // A leave stored from an earlier attempt is still returned on the first poll.
+    // It only means this person walked out after we had already seen them join.
+    if (!peerPresent.value && !remoteSessionId) return
     if (remoteSessionId && sessionId && sessionId !== remoteSessionId) return
     peerLeft.value = true
     peerPresent.value = false
