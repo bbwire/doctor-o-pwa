@@ -7,6 +7,15 @@ function urlBase64ToUint8Array (value: string) {
   return Uint8Array.from(raw, (char) => char.charCodeAt(0))
 }
 
+function sameKey (current: BufferSource | null | undefined, expected: Uint8Array) {
+  if (!current) return false
+  const bytes = current instanceof ArrayBuffer
+    ? new Uint8Array(current)
+    : new Uint8Array(current.buffer, current.byteOffset, current.byteLength)
+  if (bytes.byteLength !== expected.byteLength) return false
+  return bytes.every((byte, index) => byte === expected[index])
+}
+
 /** Register this phone for consultation-start alerts. */
 export function usePushNotifications () {
   const config = useRuntimeConfig()
@@ -16,8 +25,10 @@ export function usePushNotifications () {
 
   const supported = ref(false)
   const permission = ref<NotificationPermission | 'unsupported'>('default')
+  const registered = ref(false)
   const promptVisible = ref(false)
   const enabling = ref(false)
+  const setupMessage = ref('')
 
   function authHeader () {
     return {
@@ -34,10 +45,8 @@ export function usePushNotifications () {
       && 'Notification' in window
     permission.value = supported.value ? Notification.permission : 'unsupported'
     const dismissed = typeof window !== 'undefined' && window.localStorage.getItem(DISMISS_KEY) === '1'
-    promptVisible.value = supported.value
-      && user.value?.role === 'patient'
-      && permission.value === 'default'
-      && !dismissed
+    const patient = user.value?.role === 'patient'
+    promptVisible.value = Boolean(supported.value && patient && !registered.value && permission.value !== 'denied' && (permission.value === 'granted' || !dismissed))
   }
 
   async function saveSubscription (subscription: PushSubscription) {
@@ -55,27 +64,41 @@ export function usePushNotifications () {
   }
 
   async function subscribe () {
+    setupMessage.value = ''
     if (!supported.value || (!token.value && !tokenCookie.value)) return false
     const keyResponse = await $fetch<{ data?: { public_key?: string | null } }>('/push/public-key', {
       baseURL: config.public.apiBase,
       headers: authHeader()
     })
     const publicKey = keyResponse.data?.public_key
-    if (!publicKey) return false
+    if (!publicKey) {
+      setupMessage.value = 'Phone alerts are not switched on for the service yet.'
+      return false
+    }
 
     const registration = await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise<ServiceWorkerRegistration | null>((resolve) => setTimeout(() => resolve(null), 4000))
+      new Promise<ServiceWorkerRegistration | null>((resolve) => setTimeout(() => resolve(null), 8000))
     ])
-    if (!registration) return false
+    if (!registration?.pushManager) {
+      setupMessage.value = 'This phone is still preparing notifications. Try again in a moment.'
+      return false
+    }
+
+    const expectedKey = urlBase64ToUint8Array(publicKey)
     let subscription = await registration.pushManager.getSubscription()
+    if (subscription && !sameKey(subscription.options?.applicationServerKey, expectedKey)) {
+      await subscription.unsubscribe()
+      subscription = null
+    }
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey)
+        applicationServerKey: expectedKey
       })
     }
     await saveSubscription(subscription)
+    registered.value = true
     refreshPermission()
     return true
   }
@@ -83,14 +106,21 @@ export function usePushNotifications () {
   async function enable () {
     if (!supported.value) return false
     enabling.value = true
+    setupMessage.value = ''
     try {
-      const result = await Notification.requestPermission()
+      const result = permission.value === 'granted' ? 'granted' : await Notification.requestPermission()
       permission.value = result
       if (result !== 'granted') {
+        setupMessage.value = 'Notifications stay off until this phone allows them.'
         refreshPermission()
         return false
       }
       return await subscribe()
+    } catch {
+      registered.value = false
+      setupMessage.value = 'This phone could not be registered for alerts. Try again.'
+      refreshPermission()
+      return false
     } finally {
       enabling.value = false
     }
@@ -128,7 +158,9 @@ export function usePushNotifications () {
       try {
         await subscribe()
       } catch {
-        // The next visit can register the phone again.
+        registered.value = false
+        setupMessage.value = 'This phone could not be registered for alerts. Try again.'
+        refreshPermission()
       }
     }
   }
@@ -136,6 +168,8 @@ export function usePushNotifications () {
   return {
     supported,
     permission,
+    registered,
+    setupMessage,
     promptVisible,
     enabling,
     refreshPermission,

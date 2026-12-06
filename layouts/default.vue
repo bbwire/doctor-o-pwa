@@ -135,16 +135,17 @@
                   class="pointer-events-none absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-950"
                 />
               </button>
+              <Teleport to="body">
               <button
                 v-if="notificationsOpen"
                 type="button"
-                class="fixed inset-0 z-40 cursor-default"
+                class="fixed inset-0 z-[70] cursor-default"
                 aria-label="Close notifications"
                 @click="notificationsOpen = false"
               />
               <div
                 v-if="notificationsOpen"
-                class="absolute right-0 z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+                class="fixed right-3 z-[80] flex max-h-[min(32rem,calc(100dvh-3.5rem-env(safe-area-inset-top,0px)-6rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.5rem)] dark:border-gray-700 dark:bg-gray-900"
                 role="menu"
               >
                 <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
@@ -165,7 +166,7 @@
                 >
                   No notifications yet
                 </p>
-                <ul v-else class="max-h-[22rem] overflow-y-auto">
+                <ul v-else class="min-h-0 flex-1 overflow-y-auto">
                   <li
                     v-for="item in recentNotifications.slice(0, 6)"
                     :key="item.id"
@@ -209,6 +210,7 @@
                   </li>
                 </ul>
               </div>
+              </Teleport>
             </div>
             <div class="relative">
               <button
@@ -234,16 +236,17 @@
                 </span>
                 <UIcon name="i-lucide-chevron-down" class="h-3.5 w-3.5 shrink-0 text-gray-500" />
               </button>
+              <Teleport to="body">
               <button
                 v-if="profileMenuOpen"
                 type="button"
-                class="fixed inset-0 z-40 cursor-default"
+                class="fixed inset-0 z-[70] cursor-default"
                 aria-label="Close account menu"
                 @click="profileMenuOpen = false"
               />
               <div
                 v-if="profileMenuOpen"
-                class="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+                class="fixed right-3 z-[80] max-h-[calc(100dvh-3.5rem-env(safe-area-inset-top,0px)-6rem)] w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 shadow-lg top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.5rem)] dark:border-gray-700 dark:bg-gray-900"
                 role="menu"
               >
                 <div class="flex items-center gap-3 px-2 py-2">
@@ -307,6 +310,7 @@
                   Sign out
                 </button>
               </div>
+              </Teleport>
             </div>
           </template>
         </div>
@@ -351,11 +355,11 @@
     >
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <p class="text-sm text-primary-900 dark:text-primary-100">
-          Turn on notifications so this phone alerts you when your doctor starts a video, audio, or text consultation.
+          {{ pushSetupMessage || 'Turn on notifications so this phone alerts you when your doctor starts a video, audio, or text consultation.' }}
         </p>
         <div class="flex gap-2">
           <UButton size="sm" :loading="enablingPush" @click="enablePush">
-            Turn on
+            {{ pushPermission === 'granted' ? 'Try again' : 'Turn on' }}
           </UButton>
           <UButton size="sm" variant="ghost" color="neutral" @click="dismissPrompt">
             Not now
@@ -490,6 +494,8 @@
 const { user, logout, token } = useAuth()
 const {
   promptVisible,
+  permission: pushPermission,
+  setupMessage: pushSetupMessage,
   enabling: enablingPush,
   enable: enablePush,
   dismissPrompt,
@@ -837,16 +843,14 @@ const patientNavItems = [
   { label: 'Doctors', icon: 'i-lucide-stethoscope', to: '/doctors' },
   { label: 'Book', icon: 'i-lucide-calendar-plus', to: '/consultations/book' },
   { label: 'Visits', icon: 'i-lucide-calendar-days', to: '/consultations' },
-  { label: 'Rx', icon: 'i-lucide-file-text', to: '/prescriptions' },
-  { label: 'Alerts', icon: 'i-lucide-bell', to: '/notifications' }
+  { label: 'Rx', icon: 'i-lucide-file-text', to: '/prescriptions' }
 ]
 
 const doctorNavItems = [
   { label: 'Home', icon: 'i-lucide-layout-dashboard', to: '/doctor/dashboard' },
   { label: 'Visits', icon: 'i-lucide-calendar-days', to: '/doctor/consultations' },
   { label: 'Revenue', icon: 'i-lucide-wallet', to: '/doctor/wallet' },
-  { label: 'Rx', icon: 'i-lucide-file-text', to: '/doctor/prescriptions' },
-  { label: 'Alerts', icon: 'i-lucide-bell', to: '/notifications' }
+  { label: 'Rx', icon: 'i-lucide-file-text', to: '/doctor/prescriptions' }
 ]
 
 const mobileNavItems = computed(() => {
