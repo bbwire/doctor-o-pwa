@@ -27,6 +27,9 @@ export default defineNuxtConfig({
     client: {
       installPrompt: 'pwa-install-dismissed'
     },
+    workbox: {
+      importScripts: ['/push-handlers.js']
+    },
     devOptions: {
       enabled: false
     }

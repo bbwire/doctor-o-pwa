@@ -108,7 +108,10 @@
 
       <UCard :ui="{ background: 'bg-white dark:bg-gray-900', ring: 'ring-1 ring-gray-200 dark:ring-gray-800' }">
         <h3 class="text-lg font-semibold mb-4 text-gray-900 dark:text-white">Quick Actions</h3>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <UButton to="/doctors" block size="lg" icon="i-lucide-stethoscope">
+            Find a doctor
+          </UButton>
           <UButton to="/consultations/book" block size="lg" icon="i-lucide-calendar-plus">
             Book Consultation
           </UButton>

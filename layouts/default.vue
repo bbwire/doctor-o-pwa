@@ -39,6 +39,13 @@
               Dashboard
             </NuxtLink>
             <NuxtLink
+              to="/doctors"
+              class="nav-link"
+              :class="{ 'nav-link-active': isNavActive('/doctors', false) }"
+            >
+              Doctors
+            </NuxtLink>
+            <NuxtLink
               to="/consultations/book"
               class="nav-link"
               :class="{ 'nav-link-active': isNavActive('/consultations/book', true) }"
@@ -338,6 +345,25 @@
       </div>
     </NuxtLink>
 
+    <div
+      v-if="promptVisible"
+      class="border-b border-primary-200/70 bg-primary-50/90 dark:border-primary-800/70 dark:bg-primary-950/40"
+    >
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <p class="text-sm text-primary-900 dark:text-primary-100">
+          Turn on notifications so this phone alerts you when your doctor starts a video, audio, or text consultation.
+        </p>
+        <div class="flex gap-2">
+          <UButton size="sm" :loading="enablingPush" @click="enablePush">
+            Turn on
+          </UButton>
+          <UButton size="sm" variant="ghost" color="neutral" @click="dismissPrompt">
+            Not now
+          </UButton>
+        </div>
+      </div>
+    </div>
+
     <main class="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6 pb-safe" :class="user ? 'pb-20 md:pb-6' : ''">
       <slot />
     </main>
@@ -397,24 +423,24 @@
         <div class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-primary-500/30 to-transparent" />
         <div class="relative mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-primary-500/15 ring-1 ring-primary-300/30">
           <UIcon
-            :name="callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone'"
+            :name="callAlertText ? 'i-lucide-message-square' : (callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone')"
             class="h-8 w-8 text-primary-200"
           />
         </div>
         <h3 class="relative text-lg font-semibold text-white">
-          {{ callAlertVideo ? 'Video call started' : 'Audio call started' }}
+          {{ callAlertTitle }}
         </h3>
         <p class="relative mt-2 text-sm leading-relaxed text-gray-400">
-          {{ callAlertDoctor }} is ready. Join the {{ callAlertVideo ? 'video' : 'audio' }} consultation now.
+          {{ callAlertDoctor }} is ready. Join the {{ callAlertKindLabel }} consultation now.
         </p>
         <div class="relative mt-6 flex flex-col gap-2">
           <UButton
             size="lg"
             block
-            :icon="callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone'"
+            :icon="callAlertText ? 'i-lucide-message-square' : (callAlertVideo ? 'i-lucide-video' : 'i-lucide-phone')"
             @click="joinStartedCall"
           >
-            Join {{ callAlertVideo ? 'video' : 'audio' }} call
+            Join {{ callAlertKindLabel }} consultation
           </UButton>
           <UButton
             size="lg"
@@ -462,6 +488,14 @@
 
 <script setup>
 const { user, logout, token } = useAuth()
+const {
+  promptVisible,
+  enabling: enablingPush,
+  enable: enablePush,
+  dismissPrompt,
+  unsubscribe: unsubscribePush,
+  sync: syncPush
+} = usePushNotifications()
 const { resolvePublicFileUrl } = useResolvePublicFileUrl()
 const route = useRoute()
 const router = useRouter()
@@ -574,7 +608,11 @@ const dismissedCallAlerts = useState('layout.dismissedCallAlerts', () => [])
 const callAlertOpen = ref(false)
 const callAlert = ref(null)
 
-const callAlertVideo = computed(() => callAlert.value?.data?.consultation_type !== 'audio')
+const callAlertKind = computed(() => callAlert.value?.data?.consultation_type || 'video')
+const callAlertVideo = computed(() => callAlertKind.value === 'video')
+const callAlertText = computed(() => callAlertKind.value === 'text')
+const callAlertKindLabel = computed(() => callAlertText.value ? 'text' : (callAlertVideo.value ? 'video' : 'audio'))
+const callAlertTitle = computed(() => callAlertText.value ? 'Text consultation started' : (callAlertVideo.value ? 'Video call started' : 'Audio call started'))
 const callAlertDoctor = computed(() => callAlert.value?.data?.doctor_name || 'Your doctor')
 
 function notificationIsRecent (item) {
@@ -614,8 +652,12 @@ watch(recentNotifications, async (list) => {
   })
   if (!next) return
   const ticket = ++callAlertCheck
-  const live = await doctorIsInCall(next.data.consultation_id)
-  if (ticket !== callAlertCheck || callAlertOpen.value || !live) return
+  if (next.data?.consultation_type !== 'text') {
+    const live = await doctorIsInCall(next.data.consultation_id)
+    if (ticket !== callAlertCheck || callAlertOpen.value || !live) return
+  } else if (ticket !== callAlertCheck || callAlertOpen.value) {
+    return
+  }
   callAlert.value = next
   callAlertOpen.value = true
 })
@@ -769,13 +811,30 @@ onMounted(() => {
   notificationPoll = setInterval(() => {
     if (user.value) fetchRecentNotifications()
   }, 15000)
+  syncPush()
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener('message', onPushMessage)
+  }
 })
+function onPushMessage (event) {
+  const path = event?.data?.type === 'consultation-started' ? event.data.url : ''
+  if (path) navigateTo(path)
+}
+
 onUnmounted(() => {
   if (notificationPoll) clearInterval(notificationPoll)
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+    navigator.serviceWorker.removeEventListener('message', onPushMessage)
+  }
+})
+
+watch(() => user.value?.id, () => {
+  syncPush()
 })
 
 const patientNavItems = [
   { label: 'Home', icon: 'i-lucide-layout-dashboard', to: '/dashboard' },
+  { label: 'Doctors', icon: 'i-lucide-stethoscope', to: '/doctors' },
   { label: 'Book', icon: 'i-lucide-calendar-plus', to: '/consultations/book' },
   { label: 'Visits', icon: 'i-lucide-calendar-days', to: '/consultations' },
   { label: 'Rx', icon: 'i-lucide-file-text', to: '/prescriptions' },
@@ -828,6 +887,7 @@ async function confirmSignOut () {
   if (signingOut.value) return
   signingOut.value = true
   try {
+    await unsubscribePush()
     await logout()
     signOutOpen.value = false
     await router.push('/auth/login')

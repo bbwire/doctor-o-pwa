@@ -16,8 +16,13 @@
           :value="consultation.consultation_number"
         />
         <span class="hidden h-4 w-px shrink-0 bg-gray-300 sm:block dark:bg-gray-700" aria-hidden="true" />
-        <span class="max-w-[40vw] truncate text-sm font-medium text-gray-800 sm:max-w-none dark:text-gray-200">
-          Dr. {{ consultation.doctor?.name || `Doctor #${consultation.doctor_id}` }}
+        <span class="flex max-w-[40vw] items-center gap-1.5 text-sm font-medium text-gray-800 sm:max-w-none dark:text-gray-200">
+          <span
+            v-if="consultation.doctor"
+            class="h-2 w-2 shrink-0 rounded-full"
+            :class="consultation.doctor.is_online ? 'bg-emerald-500' : 'bg-gray-400'"
+          />
+          <span class="truncate">Dr. {{ consultation.doctor?.name || `Doctor #${consultation.doctor_id}` }}</span>
         </span>
         <UBadge color="primary" variant="soft" size="xs" class="capitalize shrink-0">
           {{ consultation.consultation_type }}

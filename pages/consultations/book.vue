@@ -109,6 +109,10 @@
                   >
                     <div class="flex gap-3">
                       <div class="relative shrink-0">
+                        <span
+                          class="absolute -bottom-0.5 -right-0.5 z-10 h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-gray-900"
+                          :class="doctor.is_online ? 'bg-emerald-500' : 'bg-gray-400'"
+                        />
                         <img
                           v-if="doctorPhotoUrl(doctor)"
                           :src="doctorPhotoUrl(doctor)!"
@@ -129,6 +133,7 @@
                           <p class="font-semibold text-gray-900 dark:text-white leading-tight line-clamp-2">
                             {{ doctor.name }}
                           </p>
+                          <OnlineStatus :online="doctor.is_online" />
                           <UIcon
                             v-if="state.doctor_id === doctor.id"
                             name="i-lucide-circle-check"
@@ -368,6 +373,7 @@ interface DoctorForBooking {
   qualifications_summary?: string | null
   license_number?: string | null
   regulatory_council?: string | null
+  is_online?: boolean
 }
 
 const state = reactive({
@@ -402,7 +408,10 @@ const brokenDoctorPhotos = ref<Record<number, boolean>>({})
 
 const filteredDoctors = computed(() => {
   if (!state.category) return []
-  return doctors.value.filter(d => d.speciality === state.category)
+  return doctors.value
+    .filter(d => d.speciality === state.category)
+    .slice()
+    .sort((a, b) => Number(Boolean(b.is_online)) - Number(Boolean(a.is_online)) || a.name.localeCompare(b.name))
 })
 
 const waitingRoomSelected = computed(() => state.doctor_id === null)
@@ -527,15 +536,32 @@ const apiHeaders = computed(() => ({
   Accept: 'application/json'
 }))
 
+const route = useRoute()
+
 const onCategoryChange = () => {
-  // Reset doctor selection when category changes
-  state.doctor_id = null
-  suggestedSlots.value = []
+  const selected = doctors.value.find(doctor => doctor.id === state.doctor_id)
+  if (!selected || selected.speciality !== state.category) {
+    state.doctor_id = null
+    suggestedSlots.value = []
+  }
 }
 
-const fetchDoctors = async () => {
-  loadingDoctors.value = true
-  errorMessage.value = ''
+function applyDoctorFromQuery () {
+  const raw = route.query.doctor
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const id = Number(value)
+  if (!id) return
+  const doctor = doctors.value.find(item => item.id === id)
+  if (!doctor) return
+  if (doctor.speciality) state.category = doctor.speciality
+  state.doctor_id = doctor.id
+}
+
+const fetchDoctors = async (silent = false) => {
+  if (!silent) {
+    loadingDoctors.value = true
+    errorMessage.value = ''
+  }
 
   try {
     const response = await $fetch<{ data: DoctorForBooking[]; meta?: { pricing_by_speciality?: Record<string, number> } }>('/doctors', {
@@ -544,6 +570,7 @@ const fetchDoctors = async () => {
     })
 
     doctors.value = Array.isArray(response.data) ? response.data : []
+    if (silent) return
     pricingBySpeciality.value = response.meta?.pricing_by_speciality && typeof response.meta.pricing_by_speciality === 'object'
       ? response.meta.pricing_by_speciality
       : {}
@@ -558,6 +585,7 @@ const fetchDoctors = async () => {
       })
     }
   } catch (error) {
+    if (silent) return
     const err = error && typeof error === 'object' ? error : null
 
     if (hasApiStatusChecked.value && !isApiReachable.value) {
@@ -571,7 +599,7 @@ const fetchDoctors = async () => {
       : null
     errorMessage.value = typeof message === 'string' ? message : 'Unable to load doctors.'
   } finally {
-    loadingDoctors.value = false
+    if (!silent) loadingDoctors.value = false
   }
 }
 
@@ -755,8 +783,20 @@ const toLocalDateTimeInput = (value: string) => {
   return date.toISOString().slice(0, 16)
 }
 
+let doctorRefreshTimer: ReturnType<typeof setInterval> | null = null
+
 onMounted(async () => {
   await fetchDoctors()
+  applyDoctorFromQuery()
+  doctorRefreshTimer = setInterval(() => { void fetchDoctors(true) }, 20000)
+})
+
+watch(() => route.query.doctor, () => {
+  applyDoctorFromQuery()
+})
+
+onUnmounted(() => {
+  if (doctorRefreshTimer) clearInterval(doctorRefreshTimer)
 })
 
 watch([isApiReachable, hasApiStatusChecked], async ([reachable, checked]) => {

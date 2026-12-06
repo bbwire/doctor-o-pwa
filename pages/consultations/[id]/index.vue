@@ -36,14 +36,17 @@
               <span class="text-xs font-medium text-gray-500 dark:text-gray-400">Referral no.</span>
               <HumanIdBadge :value="consultation.referral_number" />
             </div>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white mt-1">
-              Dr.
-              {{
-                consultation.doctor?.name
-                  || (consultation.status === 'waiting'
-                    ? (consultation.metadata?.requested_category || 'Pending doctor assignment')
-                    : 'Unknown Doctor')
-              }}
+            <h2 class="mt-1 flex flex-wrap items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+              <span>
+                Dr.
+                {{
+                  consultation.doctor?.name
+                    || (consultation.status === 'waiting'
+                      ? (consultation.metadata?.requested_category || 'Pending doctor assignment')
+                      : 'Unknown Doctor')
+                }}
+              </span>
+              <OnlineStatus v-if="consultation.doctor" :online="consultation.doctor.is_online" />
             </h2>
             <p class="text-sm text-gray-600 dark:text-gray-300 capitalize">
               {{ consultation.consultation_type }} consultation
@@ -635,6 +638,7 @@ interface ConsultationItem {
   doctor?: {
     id?: number
     name?: string
+    is_online?: boolean
   }
   metadata?: {
     requested_category?: string

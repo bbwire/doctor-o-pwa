@@ -790,6 +790,17 @@ async function saveClinicalNotes (data: Record<string, unknown>) {
 
 onMounted(async () => {
   await fetchConsultation()
+  if (consultation.value?.consultation_type === 'text') {
+    try {
+      await $fetch(`/doctor/consultations/${id}/started`, {
+        baseURL: config.public.apiBase,
+        method: 'POST',
+        headers: getHeaders()
+      })
+    } catch {
+      // The patient can still open the consultation from their list.
+    }
+  }
   await fetchMessages()
   scrollToLatest({ smooth: false })
   pollInterval = setInterval(fetchMessages, 3000)

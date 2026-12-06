@@ -14,6 +14,8 @@
 <script setup>
 const theme = useState('theme', () => 'light')
 
+useDoctorPresence()
+
 onMounted(() => {
   const saved = window.localStorage.getItem('theme')
   if (saved === 'light' || saved === 'dark') {

@@ -2,7 +2,13 @@
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white">My Consultations</h1>
-      <p class="text-gray-600 dark:text-gray-300">Track your upcoming and past consultations</p>
+      <p class="text-gray-600 dark:text-gray-300">
+        <template v-if="doctorFilterName">
+          Visits with {{ doctorFilterName }}.
+          <NuxtLink :to="`/doctors/${doctorFilter}`" class="font-medium text-primary-600 hover:underline dark:text-primary-400">Back to profile</NuxtLink>
+        </template>
+        <template v-else>Track your upcoming and past consultations</template>
+      </p>
     </div>
 
     <section>
@@ -33,7 +39,7 @@
           <UIcon name="i-lucide-calendar" class="w-8 h-8 mx-auto text-gray-400 dark:text-gray-500 mb-3" />
           <h3 class="text-base font-semibold text-gray-900 dark:text-white">No consultations yet</h3>
           <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Book your first consultation to get started.
+            {{ doctorFilter ? 'You have no consultations with this doctor yet.' : 'Book your first consultation to get started.' }}
           </p>
         </div>
 
@@ -67,8 +73,9 @@
               </div>
 
               <div class="min-w-0">
-                <p class="truncate font-semibold text-gray-900 dark:text-white">
-                  {{ doctorLabel(consultation) }}
+                <p class="flex min-w-0 items-center gap-2 font-semibold text-gray-900 dark:text-white">
+                  <span class="truncate">{{ doctorLabel(consultation) }}</span>
+                  <OnlineStatus v-if="consultation.doctor" :online="consultation.doctor.is_online" class="shrink-0" />
                 </p>
                 <p class="mt-0.5 flex items-center gap-1.5 text-sm capitalize text-gray-600 dark:text-gray-300">
                   <UIcon :name="typeIcon(consultation.consultation_type)" class="h-4 w-4 shrink-0" />
@@ -171,10 +178,12 @@ interface ConsultationItem {
   }
   doctor?: {
     name?: string
+    is_online?: boolean
   }
 }
 
 const config = useRuntimeConfig()
+const route = useRoute()
 const router = useRouter()
 const tokenCookie = useCookie<string | null>('auth_token')
 const { isApiReachable, hasApiStatusChecked } = useApiHealth()
@@ -192,10 +201,20 @@ const reconnectRetryInProgress = ref(false)
 const consultations = ref<ConsultationItem[]>([])
 const statusFilter = ref<'all' | 'scheduled' | 'waiting' | 'completed' | 'cancelled'>('all')
 const statusOptions = ['all', 'scheduled', 'waiting', 'completed', 'cancelled']
+const doctorFilterName = ref('')
 
-const fetchConsultations = async () => {
-  loading.value = true
-  errorMessage.value = ''
+const doctorFilter = computed(() => {
+  const raw = route.query.doctor
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const id = Number(value)
+  return Number.isFinite(id) && id > 0 ? id : null
+})
+
+const fetchConsultations = async (silent = false) => {
+  if (!silent) {
+    loading.value = true
+    errorMessage.value = ''
+  }
 
   try {
     const response = await $fetch<{ data: ConsultationItem[] }>('/consultations', {
@@ -204,7 +223,10 @@ const fetchConsultations = async () => {
         Authorization: `Bearer ${tokenCookie.value || ''}`,
         Accept: 'application/json'
       },
-      query: statusFilter.value === 'all' ? {} : { status: statusFilter.value }
+      query: {
+        ...(statusFilter.value === 'all' ? {} : { status: statusFilter.value }),
+        ...(doctorFilter.value ? { doctor_id: String(doctorFilter.value) } : {})
+      }
     })
 
     consultations.value = (response.data || []).slice().sort((a, b) => {
@@ -220,6 +242,7 @@ const fetchConsultations = async () => {
       })
     }
   } catch (error) {
+    if (silent) return
     const err = error && typeof error === 'object' ? error : null
 
     if (hasApiStatusChecked.value && !isApiReachable.value) {
@@ -237,7 +260,7 @@ const fetchConsultations = async () => {
       errorMessage.value = typeof message === 'string' ? message : 'Unable to load consultations.'
     }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -324,12 +347,42 @@ async function downloadSummary (consultation: ConsultationItem) {
   }
 }
 
+async function loadDoctorFilterName () {
+  if (!doctorFilter.value) {
+    doctorFilterName.value = ''
+    return
+  }
+  try {
+    const response = await $fetch<{ data?: { name?: string } }>(`/doctors/${doctorFilter.value}`, {
+      baseURL: config.public.apiBase,
+      headers: {
+        Authorization: `Bearer ${tokenCookie.value || ''}`,
+        Accept: 'application/json'
+      }
+    })
+    doctorFilterName.value = response.data?.name ? `Dr. ${response.data.name.replace(/^Dr\.?\s+/i, '')}` : ''
+  } catch {
+    doctorFilterName.value = ''
+  }
+}
+
 watch(statusFilter, async () => {
   await fetchConsultations()
 })
 
+watch(doctorFilter, async () => {
+  await Promise.all([fetchConsultations(), loadDoctorFilterName()])
+})
+
+let consultationRefreshTimer: ReturnType<typeof setInterval> | null = null
+
 onMounted(async () => {
-  await fetchConsultations()
+  await Promise.all([fetchConsultations(), loadDoctorFilterName()])
+  consultationRefreshTimer = setInterval(() => { void fetchConsultations(true) }, 20000)
+})
+
+onUnmounted(() => {
+  if (consultationRefreshTimer) clearInterval(consultationRefreshTimer)
 })
 
 watch([isApiReachable, hasApiStatusChecked], async ([reachable, checked]) => {
